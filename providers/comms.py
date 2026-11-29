@@ -96,6 +96,7 @@ from scopes import (
     RESOURCE_TEMPLATE_SCOPES,
     check_resource_scope,
     compile_uri_template,
+    is_admin_caller,
     is_interactive_token,
     is_registry_backed_agent_token,
     scopes_for_token,
@@ -1006,8 +1007,9 @@ async def set_agent_shared(agent_id: str, is_shared: bool) -> dict[str, Any]:
     self-registered with ``is_shared=False`` but is actually a shared
     bot spanning multiple owners, or the reverse.
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be
-    an interactive/Okta caller) -- because this tool corrects a ``sub``
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller)
+    -- because this tool corrects a ``sub``
     OTHER than (in general) the caller's own, unlike ``comms_register``'s
     ``is_shared=True`` on first registration, which is self-service (see
     DESIGN.md §5; that gate was intentionally removed for self-registration
@@ -1021,7 +1023,7 @@ async def set_agent_shared(agent_id: str, is_shared: bool) -> dict[str, Any]:
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    is_shared_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    is_shared_authorized = is_admin_caller(token)
     target_id = _parse_uuid("agent_id", agent_id)
 
     async with get_session_factory()() as session, _map_service_errors():
@@ -1052,8 +1054,9 @@ async def deregister_agent(agent_id: str) -> dict[str, Any]:
     a caller omitting ``agent_key`` on ``comms_register`` -- see that
     tool's docstring) previously had NO way to be retired.
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be
-    an interactive/Okta caller) -- same gate as ``comms_set_agent_shared``.
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller)
+    -- same gate as ``comms_set_agent_shared``.
     A caller without it gets the standard anti-enumeration
     ``access_denied`` error (the specific reason,
     ``denied.deregister_requires_elevated_scope``, is recorded only in the
@@ -1084,7 +1087,7 @@ async def deregister_agent(agent_id: str) -> dict[str, Any]:
     # but have never called `comms_register` at all and so have no
     # `Agent` row to resolve.
     actor_sub = _require_identity(token)
-    deregister_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    deregister_authorized = is_admin_caller(token)
     target_id = _parse_uuid("agent_id", agent_id)
 
     async with get_session_factory()() as session, _map_service_errors():
@@ -1134,8 +1137,9 @@ async def admin_register(
     ``sub`` just to make one call. This tool is the real fix: an explicit,
     audited, on-behalf-of registration capability.
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be
-    an interactive/Okta caller) — same gate as ``comms_set_agent_shared``/
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller)
+    — same gate as ``comms_set_agent_shared``/
     ``comms_deregister_agent``. A caller without it gets the standard
     anti-enumeration ``access_denied`` error (the specific reason,
     ``denied.admin_register_requires_elevated_scope``, is recorded only in
@@ -1201,7 +1205,7 @@ async def admin_register(
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     # Passed through as-is (None/[]/non-empty), same as comms_register --
     # admin_register_agent has no re-registration path (it only ever
     # creates), so None resolves to the accept-everything default there,
@@ -1254,8 +1258,9 @@ async def admin_wake_target_set(
     this for an agent that already has an address replaces it, which is how
     the secret is rotated. See docs/WAKE-EVENTS.md.
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be an
-    interactive/Okta caller) -- same gate as ``comms_admin_register``. A caller
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller)
+    -- same gate as ``comms_admin_register``. A caller
     without it gets the standard anti-enumeration ``access_denied`` error.
 
     - ``agent_id``: UUID string of an existing board agent.
@@ -1274,7 +1279,7 @@ async def admin_wake_target_set(
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     target_id = _parse_uuid("agent_id", agent_id)
 
     async with get_session_factory()() as session, _map_service_errors():
@@ -1297,15 +1302,16 @@ async def admin_wake_target_remove(agent_id: str) -> dict[str, Any]:
     messages stay unread on the board for polling. Removing an address that
     does not exist is not an error: the result says ``removed: false``.
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be an
-    interactive/Okta caller) -- same gate as ``comms_admin_register``. A caller
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller)
+    -- same gate as ``comms_admin_register``. A caller
     without it gets the standard anti-enumeration ``access_denied`` error.
 
     - ``agent_id``: UUID string of an existing board agent.
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     target_id = _parse_uuid("agent_id", agent_id)
 
     async with get_session_factory()() as session, _map_service_errors():
@@ -1326,8 +1332,9 @@ async def admin_wake_events_list(
 ) -> dict[str, Any]:
     """Admin-gated: list wake events, newest first, to see what failed and why (TECH-9913).
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be an
-    interactive/Okta caller). A caller without it gets the standard
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller).
+    A caller without it gets the standard
     anti-enumeration ``access_denied`` error.
 
     - ``agent_id``: optional UUID of the recipient agent.
@@ -1348,7 +1355,7 @@ async def admin_wake_events_list(
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     agent = None if agent_id is None else _parse_uuid("agent_id", agent_id)
     conversation = (
         None if conversation_id is None else _parse_uuid("conversation_id", conversation_id)
@@ -1379,8 +1386,9 @@ async def admin_wake_event_requeue(event_id: str) -> dict[str, Any]:
     later events that were already delivered; the agent reads the board from the
     event's ``seq`` onward. Audited as ``wake_event.requeued``.
 
-    Requires the caller's token to carry the ``comms:admin`` scope (or be an
-    interactive/Okta caller), same as ``comms_admin_wake_events_list``.
+    Requires the caller's token to carry the ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller),
+    same as ``comms_admin_wake_events_list``.
 
     - ``event_id``: UUID of a wake event whose status is ``failed`` or ``dead``.
       Any other status is rejected.
@@ -1389,7 +1397,7 @@ async def admin_wake_event_requeue(event_id: str) -> dict[str, Any]:
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     event = _parse_uuid("event_id", event_id)
 
     async with get_session_factory()() as session, _map_service_errors():
@@ -1406,7 +1414,8 @@ async def admin_wake_delivery_pause(reason: str | None = None) -> dict[str, Any]
     Events are still recorded and still dead-letter 24 hours after they were
     recorded. Idempotent: pausing again keeps the original ``paused_at``,
     ``paused_by`` and ``reason``. Audited as ``wake_delivery.paused``. Requires
-    ``comms:admin`` (or an interactive/Okta caller).
+    ``comms:admin`` (or an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller).
 
     - ``reason``: optional short note, at most 200 characters.
 
@@ -1414,7 +1423,7 @@ async def admin_wake_delivery_pause(reason: str | None = None) -> dict[str, Any]
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     async with get_session_factory()() as session, _map_service_errors():
         return await wake_pause.pause_delivery(
             session, actor_sub=actor_sub, admin_authorized=admin_authorized, reason=reason
@@ -1427,13 +1436,14 @@ async def admin_wake_delivery_resume() -> dict[str, Any]:
 
     The backlog goes out in the normal order, except events older than 24 hours,
     which are dead-lettered (requeue them with ``comms_admin_wake_event_requeue``).
-    Idempotent. Audited as ``wake_delivery.resumed``. Requires ``comms:admin`` (or
-    an interactive/Okta caller). Returns the same shape as
+    Idempotent. Audited as ``wake_delivery.resumed``. Requires
+    ``comms:admin`` (or an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller). Returns the same shape as
     ``comms_admin_wake_delivery_status``.
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     async with get_session_factory()() as session, _map_service_errors():
         return await wake_pause.resume_delivery(
             session, actor_sub=actor_sub, admin_authorized=admin_authorized
@@ -1444,12 +1454,14 @@ async def admin_wake_delivery_resume() -> dict[str, Any]:
 async def admin_wake_delivery_status() -> dict[str, Any]:
     """Admin-gated: whether wake delivery is paused (TECH-9890).
 
-    Requires ``comms:admin`` (or an interactive/Okta caller). Returns ``paused``,
+    Requires
+    ``comms:admin`` (or an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller). Returns ``paused``,
     ``paused_at``, ``paused_by`` and ``reason``.
     """
     token = _require_token()
     actor_sub = _require_identity(token)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
     async with get_session_factory()() as session, _map_service_errors():
         return await wake_pause.get_status(
             session, actor_sub=actor_sub, admin_authorized=admin_authorized
@@ -1715,7 +1727,9 @@ async def request_owner_reassignment(
     """Request a human-approved owner reassignment link for a registered agent (TECH-7389).
 
     Admin-gated operation: requires the caller's token to carry the
-    ``comms:admin`` scope (or be an interactive/Okta caller) — same gate
+    ``comms:admin`` scope (or be an interactive caller on
+    ``INTERACTIVE_ADMIN_EMAILS`` when set; else any interactive caller)
+    — same gate
     as ``comms_set_agent_shared``/``comms_deregister_agent``. A caller without
     it gets the standard anti-enumeration ``access_denied`` error.
 
@@ -1736,7 +1750,7 @@ async def request_owner_reassignment(
     if agent_key is not None:
         agent_key = _validate_agent_key(agent_key)
     actor_sub = _compose_sub(_require_identity(token), agent_key)
-    admin_authorized = is_interactive_token(token) or "comms:admin" in scopes_for_token(token)
+    admin_authorized = is_admin_caller(token)
 
     target_id = _parse_uuid("agent_id", agent_id)
 

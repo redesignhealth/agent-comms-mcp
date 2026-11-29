@@ -70,6 +70,7 @@ from scopes import (
     PROPOSAL_FORWARD_REFUSAL_SCOPE,
     PROPOSAL_SUBMIT_SCOPE,
     check_resource_scope,
+    is_admin_caller,
     is_interactive_token,
     required_scope_for,
     required_scope_for_resource,
@@ -1915,7 +1916,8 @@ async def reconcile_ownership(request: Request) -> Response:
     scheduler hitting this endpoint, or an in-process one a future PR
     adds -- is an operational decision, not something this route decides.
 
-    Auth: interactive (Okta) caller OR an agent-jwt token carrying
+    Auth: an interactive (Okta) caller (on ``INTERACTIVE_ADMIN_EMAILS`` when
+    that variable is set) OR an agent-jwt token carrying
     ``comms:admin`` -- same elevated-scope convention the remaining
     ``comms:admin`` tools (``set_agent_shared``, ``deregister_agent``,
     ``admin_register``) use; ``providers.comms.register`` no longer
@@ -1936,7 +1938,7 @@ async def reconcile_ownership(request: Request) -> Response:
     access_token = await _auth_provider.verify_token(token_str)
     if access_token is None:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
-    if not (is_interactive_token(access_token) or "comms:admin" in scopes_for_token(access_token)):
+    if not is_admin_caller(access_token):
         return JSONResponse({"error": "forbidden"}, status_code=403)
 
     limit_str = request.query_params.get("limit")
