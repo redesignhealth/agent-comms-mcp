@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     # service.py back at runtime — only its OwnershipClient TYPE for
     # annotations, which both modules already do via
     # ``from __future__ import annotations`` (deferred evaluation).
+    from directory import DirectoryProvider
     from service import OwnershipClient
 
 logger = logging.getLogger(__name__)
@@ -581,6 +582,7 @@ def validate_configuration() -> None:
     get_auto_approver()
     get_approval_notifier()
     get_active_checker()
+    get_directory_provider()
     get_docs_verifier()
     proposal_judge_env = os.environ.get(PROPOSAL_JUDGE_ENV_VAR)
     if not proposal_judge_env:
@@ -941,6 +943,39 @@ def get_active_checker() -> ActiveChecker:
             ACTIVE_CHECKER_ENV_VAR, ACTIVE_CHECKERS, DEFAULT_ACTIVE_CHECKER
         )
     return _active_checker
+
+
+# --- Directory provider seam: backs comms_get_agent_profile /
+# comms_search_agents / comms_lookup_agent. Default ``board`` answers from
+# the board's own agents table (directory.BoardDirectoryProvider).
+
+DIRECTORY_PROVIDER_ENV_VAR = "DIRECTORY_PROVIDER"
+DEFAULT_DIRECTORY_PROVIDER = "board"
+
+
+def _board_directory_provider() -> DirectoryProvider:
+    # Lazy: directory.py imports service.py, which imports this module.
+    from directory import board_provider_factory
+
+    return board_provider_factory()
+
+
+DIRECTORY_PROVIDERS: dict[str, Callable[[], DirectoryProvider]] = {
+    DEFAULT_DIRECTORY_PROVIDER: _board_directory_provider,
+}
+
+_directory_provider: DirectoryProvider | None = None
+
+
+def get_directory_provider() -> DirectoryProvider:
+    """Return the process-wide configured ``DirectoryProvider`` (lazy
+    singleton, mirrors ``get_active_checker``)."""
+    global _directory_provider
+    if _directory_provider is None:
+        _directory_provider = resolve_plugin(
+            DIRECTORY_PROVIDER_ENV_VAR, DIRECTORY_PROVIDERS, DEFAULT_DIRECTORY_PROVIDER
+        )
+    return _directory_provider
 
 
 # --- Seam 5 of this module (sixth board-wide seam) -- the docs verifier
@@ -1590,9 +1625,12 @@ __all__ = [
     "DEFAULT_ACTIVE_CHECKER",
     "DEFAULT_APPROVAL_NOTIFIER",
     "DEFAULT_AUTO_APPROVER",
+    "DEFAULT_DIRECTORY_PROVIDER",
     "DEFAULT_DOCS_VERIFIER",
     "DEFAULT_PROPOSAL_JUDGE",
     "DEFAULT_RISK_SCORER",
+    "DIRECTORY_PROVIDERS",
+    "DIRECTORY_PROVIDER_ENV_VAR",
     "DOCS_VERIFIERS",
     "DOCS_VERIFIER_ENV_VAR",
     "FINGERPRINT_DIGEST",
@@ -1649,6 +1687,7 @@ __all__ = [
     "get_active_checker",
     "get_approval_notifier",
     "get_auto_approver",
+    "get_directory_provider",
     "get_docs_verifier",
     "get_proposal_judge",
     "get_risk_scorer",

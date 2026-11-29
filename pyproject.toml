@@ -74,7 +74,7 @@ testpaths = ["tests"]
 
 [tool.setuptools]
 py-modules = [
-    "auth", "db", "exceptions", "identity",
+    "auth", "db", "directory", "exceptions", "identity",
     "main", "migrate", "mint_token", "models", "observability", "plugins",
     "proposal_apply_http_client",
     "scopes", "schemas", "service", "state_machine", "subscriptions", "wake_events", "wake_rules",
