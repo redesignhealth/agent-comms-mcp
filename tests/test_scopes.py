@@ -395,7 +395,7 @@ class TestCommsAdminConsumers:
     ``admin_wake_target_*`` tools (TECH-9908), the two ``admin_wake_event*`` tools
     (TECH-9913) and the three ``admin_wake_delivery_*`` tools (TECH-9890) in
     ``providers/comms.py``. Enumerates every function in that module whose
-    source contains the ``comms:admin`` scope check -- if a future PR adds
+    source calls ``is_admin_caller`` -- if a future PR adds
     another, this test fails and forces an intentional update rather than
     letting the comment quietly go stale."""
 
@@ -403,7 +403,7 @@ class TestCommsAdminConsumers:
         admin_gated = []
         for name, func in inspect.getmembers(comms_provider, inspect.iscoroutinefunction):
             source = inspect.getsource(func)
-            if '"comms:admin" in scopes_for_token' in source:
+            if "= is_admin_caller(token)" in source:
                 admin_gated.append(name)
 
         assert sorted(admin_gated) == [
@@ -419,3 +419,42 @@ class TestCommsAdminConsumers:
             "request_owner_reassignment",
             "set_agent_shared",
         ]
+
+
+class TestNoBypassAdminPattern:
+    """An admin check must go through ``is_admin_caller`` so the interactive
+    allowlist applies; no function may combine a ``comms:admin`` scope test
+    with ``is_interactive_token``."""
+
+    def test_no_function_combines_comms_admin_scope_with_interactive_token(self) -> None:
+        import ast
+        from pathlib import Path
+
+        offenders = []
+        for path in ("providers/comms.py", "main.py"):
+            for node in ast.walk(ast.parse(Path(path).read_text())):
+                if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    continue
+                inner = [n for stmt in node.body for n in ast.walk(stmt)]
+                names = {
+                    n.func.id
+                    for n in inner
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                }
+                has_admin_scope_test = any(
+                    isinstance(n, ast.Compare)
+                    and isinstance(n.left, ast.Constant)
+                    and n.left.value == "comms:admin"
+                    and any(isinstance(op, ast.In | ast.NotIn) for op in n.ops)
+                    and any(
+                        isinstance(c, ast.Call)
+                        and isinstance(c.func, ast.Name)
+                        and c.func.id == "scopes_for_token"
+                        for c in n.comparators
+                    )
+                    for n in inner
+                )
+                if has_admin_scope_test and "is_interactive_token" in names:
+                    offenders.append(f"{path}:{node.name}")
+
+        assert offenders == []

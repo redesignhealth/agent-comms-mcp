@@ -17,6 +17,7 @@ the required scope in the token's ``scopes`` claim.
 
 from __future__ import annotations
 
+import os
 import re
 
 # FastMCP's AccessToken (adds the `claims` field) rather than the base SDK
@@ -125,14 +126,16 @@ TOOL_SCOPES: dict[str, str] = {
     # tool's `is_shared` correction.
     "comms_set_agent_shared": "comms:write",
     # Registered at comms:write deliberately -- the actual authorization
-    # (comms:admin OR an interactive/Okta caller) is enforced by an
+    # (comms:admin OR an interactive caller on INTERACTIVE_ADMIN_EMAILS when
+    # set) is enforced by an
     # in-handler check (see the `:admin` verb note above), not by this
     # table. If that in-handler check is ever removed, this entry alone
     # would silently grant every comms:write token deregistration power --
     # do not assume TOOL_SCOPES alone gates this tool.
     "comms_deregister_agent": "comms:write",
     # Registered at comms:write deliberately -- the actual authorization
-    # (comms:admin OR an interactive/Okta caller) is enforced by an
+    # (comms:admin OR an interactive caller on INTERACTIVE_ADMIN_EMAILS when
+    # set) is enforced by an
     # in-handler check (see the `:admin` verb note above), not by this
     # table. If that in-handler check is ever removed, this entry alone
     # would silently grant every comms:write token on-behalf-of
@@ -141,7 +144,8 @@ TOOL_SCOPES: dict[str, str] = {
     "comms_admin_register": "comms:write",
     # TECH-9908: registered at comms:write deliberately, same as
     # comms_admin_register -- the actual authorization (comms:admin OR an
-    # interactive/Okta caller) is enforced by an in-handler check, not by this
+    # interactive caller on INTERACTIVE_ADMIN_EMAILS when set) is enforced by an
+    # in-handler check, not by this
     # table. If that check is ever removed, these entries alone would let every
     # comms:write token point an agent's wake events at another address.
     "comms_admin_wake_target_set": "comms:write",
@@ -157,7 +161,8 @@ TOOL_SCOPES: dict[str, str] = {
     "comms_admin_wake_delivery_pause": "comms:write",
     "comms_admin_wake_delivery_resume": "comms:write",
     # Registered at comms:write deliberately -- the actual authorization
-    # (comms:admin OR an interactive/Okta caller) is enforced by an
+    # (comms:admin OR an interactive caller on INTERACTIVE_ADMIN_EMAILS when
+    # set) is enforced by an
     # in-handler check, not by this table.
     "comms_request_owner_reassignment": "comms:write",
     # TECH-9881: an agent's own wake rules and open conversations. Identity comes
@@ -491,7 +496,34 @@ def scopes_for_token(token: AccessToken) -> list[str]:
     return [str(s) for s in raw] if isinstance(raw, list) else []
 
 
+INTERACTIVE_ADMIN_EMAILS_ENV = "INTERACTIVE_ADMIN_EMAILS"
+
+
+def _interactive_is_admin(token: AccessToken) -> bool:
+    raw = os.environ.get(INTERACTIVE_ADMIN_EMAILS_ENV)
+    if raw is None:
+        return True  # unset: every interactive caller is admin (legacy)
+    allowed = {e.strip().lower() for e in raw.split(",") if e.strip() and e.isascii()}
+    email = token.claims.get("email")
+    if not isinstance(email, str) or not email.isascii():
+        return False
+    if token.claims.get("email_verified", True) is not True:
+        return False
+    return email.strip().lower() in allowed
+
+
+def is_admin_caller(token: AccessToken | None) -> bool:
+    """True for a ``comms:admin`` agent token, or an interactive caller the
+    ``INTERACTIVE_ADMIN_EMAILS`` allowlist (when set) permits."""
+    if token is None:
+        return False
+    if "comms:admin" in scopes_for_token(token):
+        return True
+    return is_interactive_token(token) and _interactive_is_admin(token)
+
+
 __all__ = [
+    "INTERACTIVE_ADMIN_EMAILS_ENV",
     "PROPOSAL_APPLY_RECORD_SCOPE",
     "PROPOSAL_FORWARD_REFUSAL_SCOPE",
     "PROPOSAL_RESOLVE_EXTERNAL_SCOPE",
@@ -501,6 +533,7 @@ __all__ = [
     "TOOL_SCOPES",
     "check_resource_scope",
     "compile_uri_template",
+    "is_admin_caller",
     "is_interactive_token",
     "is_registry_backed_agent_token",
     "required_scope_for",
