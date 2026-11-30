@@ -76,7 +76,7 @@ from plugins import resolve_plugin_name
 logger = logging.getLogger(__name__)
 
 # Claims to extract from the Okta ID token into the FastMCP JWT.
-_UPSTREAM_CLAIM_KEYS = ["sub", "email", "preferred_username", "name"]
+_UPSTREAM_CLAIM_KEYS = ["sub", "email", "email_verified", "preferred_username", "name"]
 
 _DEFAULT_TOKEN_STORAGE_PATH = "/data/fastmcp-tokens"
 

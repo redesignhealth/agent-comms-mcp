@@ -104,6 +104,15 @@ class TestExtractUpstreamClaims:
             "name": "Person Name",
         }
 
+    async def test_email_verified_claim_is_propagated(self) -> None:
+        """INTERACTIVE_ADMIN_EMAILS' email_verified check needs this claim."""
+        proxy = _build_proxy()
+        id_token = _fake_id_token({"sub": "s", "email": "a@example.com", "email_verified": False})
+
+        claims = await proxy._extract_upstream_claims({"id_token": id_token})
+
+        assert claims is not None and claims["email_verified"] is False
+
     async def test_id_token_with_only_some_expected_claims(self) -> None:
         proxy = _build_proxy()
         id_token = _fake_id_token({"sub": "okta-sub-456", "iat": 1700000000})
