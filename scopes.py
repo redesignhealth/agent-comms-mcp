@@ -95,6 +95,12 @@ PROPOSAL_APPLY_RECORD_SCOPE = "proposals:apply_record:read"
 # ``PROPOSAL_RESOLVE_EXTERNAL_ALLOWED_SUBS`` (default empty: nobody).
 PROPOSAL_RESOLVE_EXTERNAL_SCOPE = "proposals:resolve_external"
 
+# ``POST /proposals/{id}/decide-delegated`` (TECH-11295): a service identity
+# (Paperclip's server) records a person's approve/reject on a delegable kind.
+# Self-checked by the route (non-MCP), plus ``PROPOSAL_DECIDE_DELEGATED_ALLOWED_SUBS``
+# (default empty: nobody). Never grant it to an agent or human token.
+PROPOSAL_DECIDE_DELEGATED_SCOPE = "proposals:decide_delegated"
+
 # ``POST /proposals/{id}/forward-refusal`` (TECH-9214): the approvals service's
 # catalog forwarder tells the board why Arcadia refused a ``catalog_candidate``,
 # which closes the proposal as ``rejected``. Self-checked by the route (a
@@ -525,6 +531,7 @@ def is_admin_caller(token: AccessToken | None) -> bool:
 __all__ = [
     "INTERACTIVE_ADMIN_EMAILS_ENV",
     "PROPOSAL_APPLY_RECORD_SCOPE",
+    "PROPOSAL_DECIDE_DELEGATED_SCOPE",
     "PROPOSAL_FORWARD_REFUSAL_SCOPE",
     "PROPOSAL_RESOLVE_EXTERNAL_SCOPE",
     "PROPOSAL_SUBMIT_SCOPE",

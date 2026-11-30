@@ -161,6 +161,8 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import hashlib
+import hmac
 import itertools
 import json
 import logging
@@ -183,6 +185,7 @@ from exceptions import (
     AgentRetiredError,
     AgentSuspendedError,
     ConversationArchivedError,
+    DelegatedDecisionRefusedError,
     DisplayNameCollisionError,
     DocsVerificationFailedError,
     ExternalResolutionError,
@@ -6047,7 +6050,7 @@ async def audit_denied_approval_requires_interactive(
 # denial path (``_deny_rate_limited_proposals``) audits
 # ``"denied.proposal_rate_limited"`` directly via ``_audit()`` and never
 # calls this function, so ``"rate_limited"`` is deliberately NOT listed.
-ALLOWED_DENIAL_REASONS = frozenset({"not_agent_token", "missing_scope"})
+ALLOWED_DENIAL_REASONS = frozenset({"not_agent_token", "missing_scope", "sub_not_allowed"})
 
 # TECH-6018: `_authenticate_proposal_submitter` (main.py) now gates THREE
 # bot-side HTTP surfaces -- `POST /proposals` (submit), `GET
@@ -6059,7 +6062,15 @@ ALLOWED_DENIAL_REASONS = frozenset({"not_agent_token", "missing_scope"})
 # "submit" is the default so every pre-existing call site/test (which never
 # passed a surface) keeps writing the exact same action string as before.
 PROPOSAL_SUBMITTER_SURFACES = frozenset(
-    {"submit", "get", "withdraw", "apply_record", "forward_refusal"}
+    {
+        "submit",
+        "get",
+        "withdraw",
+        "apply_record",
+        "forward_refusal",
+        "decide_delegated",
+        "service_read",
+    }
 )
 
 
@@ -7643,6 +7654,37 @@ async def _safe_fingerprint(judge: ProposalJudge, ctx: ProposalContext) -> Propo
 
 
 _PROPOSAL_JUDGE_DECIDED_BY = "system:judge"
+
+
+def proposal_content_digest(
+    kind: str, action: Any, rationale: str, *, content_sha256: str | None = None
+) -> str:
+    """Stable digest of what a person is shown for a proposal (TECH-11295):
+    ``sha256:<hex>`` over the canonical JSON of the STORED ``kind``,
+    ``action`` and ``rationale`` (never the elided read view). A string
+    ``action.content`` (a document body) is represented by its own sha256 hex,
+    as ``{"sha256": <hex>}``, so a list query can hash a row whose oversize
+    content never leaves Postgres (``content_sha256`` carries that hash when
+    ``action`` no longer holds the content). A pending proposal edited in
+    place by a resubmission changes it, which is what lets ``decide-delegated``
+    refuse a decision made on content the person did not see."""
+    if (
+        content_sha256 is None
+        and isinstance(action, dict)
+        and isinstance(action.get("content"), str)
+    ):
+        content_sha256 = hashlib.sha256(action["content"].encode("utf-8")).hexdigest()
+    if content_sha256 is not None:
+        action = {**(action or {}), "content": {"sha256": content_sha256}}
+    canonical = json.dumps(
+        {"kind": kind, "action": action, "rationale": rationale},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 _DEFAULT_ACTION: Final[object] = object()
 
 
@@ -7652,6 +7694,7 @@ def _proposal_dict(
     action_override: Any = _DEFAULT_ACTION,
     elided_action_fields: dict[str, Any] | None = None,
     display_name: str | None = None,
+    content_digest: str | None = None,
 ) -> dict[str, Any]:
     action = hold.action if action_override is _DEFAULT_ACTION else action_override
     result: dict[str, Any] = {
@@ -7667,6 +7710,10 @@ def _proposal_dict(
         "status": hold.status,
         "created_at": _iso(hold.created_at),
         "updated_at": _iso(hold.updated_at),
+        # A list row whose ``content`` was elided cannot be hashed here: the
+        # caller passes the digest it computed from the stored action.
+        "content_digest": content_digest
+        or proposal_content_digest(hold.kind, action, hold.rationale),
     }
     if display_name:
         result["proposed_by_display_name"] = display_name
@@ -7707,6 +7754,7 @@ def _bot_facing_proposal_dict(
     *,
     action_override: Any = _DEFAULT_ACTION,
     elided_action_fields: dict[str, Any] | None = None,
+    content_digest: str | None = None,
 ) -> dict[str, Any]:
     """``_proposal_dict(hold)``, redacted for a response going back to the
     SUBMITTING bot (TECH-6018, Argus review round-2 BLOCKING) -- omits
@@ -7735,6 +7783,7 @@ def _bot_facing_proposal_dict(
             hold,
             action_override=action_override,
             elided_action_fields=elided_action_fields,
+            content_digest=content_digest,
         ),
         decision_source=hold.decision_source,
     )
@@ -7749,7 +7798,7 @@ def _redact_bot_facing_dict(
     second, driftable copy of the ``if decision_source == "human": pop(...)``
     logic (Argus review round-4 suggestion, closing the dead-code inline
     guard this replaced at ``create_proposal``'s auto-judge happy path)."""
-    if decision_source in ("human", "external"):
+    if decision_source in ("human", "human_delegated", "external"):
         # Neither a human reviewer nor the external system's service identity
         # is disclosed to the submitting bot (TECH-9214: reviewers stay hidden).
         result.pop("decided_by_actor_id", None)
@@ -7890,6 +7939,21 @@ def _proposal_projected_columns() -> tuple[
     return projected_action, elided_utf8_bytes, elided_chars
 
 
+def _proposal_elided_content_sha256() -> ColumnElement[Any]:
+    """sha256 hex of ``action.content`` for exactly the rows
+    ``_proposal_projected_columns`` elides (else NULL), so a list row's
+    ``content_digest`` can be computed without the oversize ``content`` ever
+    leaving Postgres. Same condition as the projection."""
+    content_text = ProposalHold.action.op("->>")("content")
+    cond = and_(
+        ProposalHold.kind.in_(tuple(DOCUMENT_PROPOSAL_KINDS)),
+        func.jsonb_typeof(ProposalHold.action.op("->")("content")) == "string",
+        func.octet_length(content_text) > DOCUMENT_PROPOSAL_CONTENT_ELISION_BYTES,
+    )
+    digest = func.encode(func.sha256(func.convert_to(content_text, "UTF8")), "hex")
+    return case((cond, digest), else_=None).label("content_sha256")
+
+
 def _encode_proposal_cursor(kind: str, seq: int) -> str:
     """Encode log_seq keyset position into an opaque kind-bound base64 string (TECH-8080 PR10)."""
     payload = {"v": 2, "k": kind, "s": seq}
@@ -7990,6 +8054,7 @@ async def _list_proposals_with_elision(
         projected_action,
         elided_utf8_bytes,
         elided_chars,
+        _proposal_elided_content_sha256(),
     ]
     if include_agent_display_name:
         select_items.append(Agent.display_name.label("proposed_by_display_name"))
@@ -8030,6 +8095,12 @@ async def _list_proposals_with_elision(
             "action_override": row.projected_action,
             "elided_action_fields": elided,
         }
+        if elided is not None:
+            # ``content`` was elided: hash the stored action from its remainder
+            # plus the sha256 Postgres computed over the elided content.
+            kwargs["content_digest"] = proposal_content_digest(
+                row.kind, row.projected_action, row.rationale, content_sha256=row.content_sha256
+            )
         if include_agent_display_name:
             kwargs["display_name"] = row.proposed_by_display_name
         proposals.append(to_dict(row, **kwargs))
@@ -11018,6 +11089,8 @@ async def decide_proposal(
     decision_note: str | None,
     decision_reason_code: str | None = None,
     judge: ProposalJudge,
+    decision_source: str = "human",
+    relayed_by_sub: str | None = None,
 ) -> dict[str, Any]:
     """``POST /proposals/{hold_id}/decide`` (main.py, non-MCP,
     interactive+owner-gated -- TECH-5873). ``decision`` is ``"approve"`` or
@@ -11141,12 +11214,15 @@ async def decide_proposal(
                 "unless a decision_reason_code other than 'other' is supplied"
             )
         hold.status = "rejected"
-        hold.decision_source = "human"
+        hold.decision_source = decision_source
         hold.decided_by_actor_id = approver_sub
         hold.decided_at = _now()
         hold.decision_note = decision_note
         hold.decision_reason_code = decision_reason_code
         reject_detail: dict[str, Any] = {"hold_id": str(hold_id)}
+        if relayed_by_sub is not None:
+            reject_detail["decision_source"] = decision_source
+            reject_detail["relayed_by_sub"] = relayed_by_sub
         if decision_reason_code is not None:
             reject_detail["decision_reason_code"] = decision_reason_code
         _audit(
@@ -11182,6 +11258,9 @@ async def decide_proposal(
             approvals.append(approval_entry)
             hold.approvals = approvals
             partial_detail: dict[str, Any] = {"hold_id": str(hold_id)}
+            if relayed_by_sub is not None:
+                partial_detail["decision_source"] = decision_source
+                partial_detail["relayed_by_sub"] = relayed_by_sub
             if decision_reason_code is not None:
                 partial_detail["decision_reason_code"] = decision_reason_code
             _audit(
@@ -11207,7 +11286,7 @@ async def decide_proposal(
     # TECH-8080 PR10: Never perform slow I/O between proposal_holds writes and commit;
     # the per-bot counter row lock in proposal_bot_log_seq is held until commit.
     hold.status = "applying"
-    hold.decision_source = "human"
+    hold.decision_source = decision_source
     hold.decided_by_actor_id = approver_sub
     hold.decided_at = _now()
     hold.decision_note = decision_note
@@ -11228,7 +11307,7 @@ async def decide_proposal(
         hold_id=hold_id,
         expected_status="applying",
         decided_by_actor_id=approver_sub,
-        decision_source="human",
+        decision_source=decision_source,
         decision_note=decision_note,
         decision_reason_code=decision_reason_code,
         judge=judge,
@@ -11247,6 +11326,191 @@ async def decide_proposal(
         raise AssertionError("invariant violation: hold vanished between decide calls")
     await session.commit()
     raise HoldAlreadyDecidedError(resolved.status)
+
+
+DECIDE_DELEGATED_KINDS_ENV = "PROPOSAL_DECIDE_DELEGATED_KINDS"
+DEFAULT_DECIDE_DELEGATED_KINDS = ("linear_progress_update", "arcana_source_add")
+
+
+def decide_delegated_kinds() -> frozenset[str]:
+    """Kinds a service may decide on a person's behalf (TECH-11295). Read on
+    every call from ``PROPOSAL_DECIDE_DELEGATED_KINDS`` (comma separated);
+    unset means the default pair, set-but-empty means none. ``arcana_source_add``
+    is further limited to own-brain proposals by ``decide_proposal_delegated``."""
+    raw = os.environ.get(DECIDE_DELEGATED_KINDS_ENV)
+    if raw is None:
+        return frozenset(DEFAULT_DECIDE_DELEGATED_KINDS)
+    return frozenset(entry.strip() for entry in raw.split(",") if entry.strip())
+
+
+async def _refuse_delegated(
+    session: AsyncSession,
+    *,
+    actor_sub: str,
+    code: str,
+    detail: dict[str, Any],
+) -> NoReturn:
+    _audit(
+        session,
+        actor_sub=actor_sub,
+        action=f"denied.proposal_decide_delegated_{code}",
+        detail=detail,
+    )
+    await session.commit()
+    raise DelegatedDecisionRefusedError(code)
+
+
+async def decide_proposal_delegated(
+    session: AsyncSession,
+    *,
+    relayed_by_sub: str,
+    on_behalf_of_email: str,
+    hold_id: uuid.UUID,
+    decision: str,
+    decision_note: str | None,
+    decision_reason_code: str | None,
+    expected_content_digest: str,
+    judge: ProposalJudge,
+) -> dict[str, Any]:
+    """``POST /proposals/{hold_id}/decide-delegated`` (TECH-11295): a service
+    identity (``relayed_by_sub``) records the decision of the person
+    ``on_behalf_of_email``. In order: the SAME owner check ``decide_proposal``
+    applies, with the person as the deciding identity (uniform
+    ``AccessDeniedError`` otherwise); the per-kind allowlist and own-brain
+    rule (``DelegatedDecisionRefusedError("kind_not_delegable")``); the
+    content digest (``"content_changed"``, no state change); then
+    ``decide_proposal`` itself with ``decision_source="human_delegated"``,
+    so idempotency (an applied hold returns its outcome, never re-applied),
+    the fingerprint check and apply are the human path's. Every refusal and
+    the accepted decision are audited with ``relayed_by_sub``."""
+    hold = await _find_proposal_hold(session, hold_id, for_update=True)
+    if hold is None:
+        await _deny(
+            session,
+            actor_sub=relayed_by_sub,
+            action="denied.unknown_proposal_hold",
+            detail={"attempted_hold_id": str(hold_id), "surface": "decide_delegated"},
+        )
+    wanted = on_behalf_of_email.strip().casefold()
+    person = next((o for o in _cross_brain_required_owners(hold) if o.casefold() == wanted), None)
+    if person is None:
+        await _deny(
+            session,
+            actor_sub=relayed_by_sub,
+            action="denied.proposal_hold_not_owner",
+            detail={"attempted_hold_id": str(hold_id), "surface": "decide_delegated"},
+        )
+    cross_brain = hold.cross_brain is not None
+    if hold.kind not in decide_delegated_kinds() or cross_brain:
+        await _refuse_delegated(
+            session,
+            actor_sub=relayed_by_sub,
+            code="kind_not_delegable",
+            detail={"hold_id": str(hold_id), "kind": hold.kind, "cross_brain": cross_brain},
+        )
+    digest = proposal_content_digest(hold.kind, hold.action, hold.rationale)
+    if not hmac.compare_digest(digest, expected_content_digest):
+        await _refuse_delegated(
+            session,
+            actor_sub=relayed_by_sub,
+            code="content_changed",
+            detail={"hold_id": str(hold_id), "kind": hold.kind},
+        )
+    if hold.status == "pending":
+        _audit(
+            session,
+            actor_sub=person,
+            action="proposal.decide_delegated",
+            detail={
+                "hold_id": str(hold_id),
+                "decision": decision,
+                "kind": hold.kind,
+                "relayed_by_sub": relayed_by_sub,
+                "on_behalf_of": person,
+                "content_digest": digest,
+            },
+        )
+    return await decide_proposal(
+        session,
+        approver_sub=person,
+        hold_id=hold_id,
+        decision=decision,
+        decision_note=decision_note,
+        decision_reason_code=decision_reason_code,
+        judge=judge,
+        decision_source="human_delegated",
+        relayed_by_sub=relayed_by_sub,
+    )
+
+
+MAX_SERVICE_READ_IDS = 50
+
+
+def _service_read_display_action(kind: str, action: Any) -> dict[str, Any]:
+    """The fields a person is shown for a delegable kind and nothing else: for
+    ``arcana_source_add`` only the filename and the first non-empty line of the
+    content; for ``linear_progress_update`` the action type, target and comment."""
+    a = action if isinstance(action, dict) else {}
+    if kind == "linear_progress_update":
+        return {
+            k: a[k] for k in ("action_type", "target_id", "comment") if isinstance(a.get(k), str)
+        }
+    out: dict[str, Any] = {}
+    if isinstance(a.get("filename"), str):
+        out["filename"] = a["filename"]
+    content = a.get("content")
+    if isinstance(content, str):
+        first = next((ln for ln in content.split("\n") if ln.strip()), "")
+        out["content"] = first[:300]
+    return out
+
+
+async def read_proposals_for_service(
+    session: AsyncSession, *, hold_ids: Sequence[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """``POST /proposals/service-read`` (TECH-11295): per-id state for the
+    delegated-decision service. One entry per requested id, in order; an
+    unknown id is ``{"id", "found": false, "error": "not_found"}``. Every found
+    entry has ``proposal_id``, ``kind``, ``status``, ``delegable``. Only a
+    delegable kind adds ``content_digest``, timestamps, ``cross_brain``
+    (a flag), ``decision_source`` (once decided) and the display ``action``.
+    Never returns the decider, notes, owner or a non-delegable kind's content."""
+    unique = list(dict.fromkeys(hold_ids))
+    rows = (
+        (await session.execute(select(ProposalHold).where(ProposalHold.id.in_(unique))))
+        .scalars()
+        .all()
+    )
+    by_id = {r.id: r for r in rows}
+    allowed = decide_delegated_kinds()
+    out: list[dict[str, Any]] = []
+    for hid in hold_ids:
+        hold = by_id.get(hid)
+        if hold is None:
+            out.append({"id": str(hid), "found": False, "error": "not_found"})
+            continue
+        delegable = hold.kind in allowed and hold.cross_brain is None
+        entry: dict[str, Any] = {
+            "proposal_id": str(hold.id),
+            "kind": hold.kind,
+            "status": hold.status,
+            "delegable": delegable,
+        }
+        if hold.kind in allowed:
+            entry["cross_brain"] = hold.cross_brain is not None
+        if delegable:
+            entry["content_digest"] = proposal_content_digest(
+                hold.kind, hold.action, hold.rationale
+            )
+            entry["created_at"] = _iso(hold.created_at)
+            entry["updated_at"] = _iso(hold.updated_at)
+            if hold.decided_at is not None:
+                entry["decided_at"] = _iso(hold.decided_at)
+            if hold.decision_source is not None:
+                entry["decision_source"] = hold.decision_source
+            entry["action"] = _service_read_display_action(hold.kind, hold.action)
+        out.append(entry)
+    return out
 
 
 async def post_message(
@@ -12760,6 +13024,7 @@ __all__ = [
     "MAX_PROPOSAL_KIND_LENGTH",
     "MAX_PROPOSAL_STRING_FIELD_LENGTH",
     "MAX_RECONCILIATION_BATCH_SIZE",
+    "MAX_SERVICE_READ_IDS",
     "MAX_SITE_CATALOG_MATCH_ACTION_BYTES",
     "OWNERSHIP_CLIENTS",
     "OWNERSHIP_CLIENT_ENV_VAR",
@@ -12787,8 +13052,10 @@ __all__ = [
     "authorize_owner_reassignment",
     "clear_proposal_rate_limit_cache",
     "create_proposal",
+    "decide_delegated_kinds",
     "decide_hold",
     "decide_proposal",
+    "decide_proposal_delegated",
     "decline_invite",
     "deny_resource_subscribe",
     "deregister_agent",
@@ -12825,8 +13092,10 @@ __all__ = [
     "post_message",
     "proposal_action_serialized_bytes",
     "proposal_auto_approve_daily_cap_for",
+    "proposal_content_digest",
     "proposal_owner_email",
     "proposal_rate_limit_for",
+    "read_proposals_for_service",
     "reconcile_agent_ownership",
     "record_forward_refusal",
     "register_agent",
