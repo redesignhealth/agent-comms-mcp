@@ -107,13 +107,14 @@ async def _submit(
     *,
     bot: str = SUBMITTER,
     owner: str = SUBMITTER_OWNER,
+    kind: str = KIND,
     target_id: str = "doc-1",
     judge: FakeProposalJudge | None = None,
     citations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     return await create_proposal(
         session,
-        kind=KIND,
+        kind=kind,
         proposed_by_bot_id=bot,
         owner_sub=owner,
         action=_action(ref, target_id, citations),
@@ -152,6 +153,15 @@ async def agents(session: AsyncSession) -> tuple[Agent, Agent]:
 
 
 class TestResolution:
+    async def test_site_account_add_accepts_target(
+        self, session: AsyncSession, agents: tuple[Agent, Agent]
+    ) -> None:
+        result = await _submit(session, TARGET, kind="site_account_add")
+        hold = await session.get(ProposalHold, uuid.UUID(result["proposal_id"]))
+        assert hold is not None
+        assert hold.cross_brain is not None
+        assert hold.cross_brain["target_sub"] == TARGET
+
     async def test_flag_off_refuses_target(
         self, session: AsyncSession, agents: tuple[Agent, Agent], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -478,6 +488,14 @@ class TestVisibility:
 
 
 class TestCaps:
+    async def test_default_per_submitter_cap_is_five(
+        self, session: AsyncSession, agents: tuple[Agent, Agent]
+    ) -> None:
+        for index in range(5):
+            await _submit(session, TARGET, target_id=f"default-{index}")
+        with pytest.raises(RateLimitExceededError):
+            await _submit(session, TARGET, target_id="default-sixth")
+
     async def test_per_submitter_cap(
         self, session: AsyncSession, agents: tuple[Agent, Agent], monkeypatch: pytest.MonkeyPatch
     ) -> None:

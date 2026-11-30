@@ -13,7 +13,7 @@ Covers:
 - kind-field validation still PRECEDES the per-kind action-size check in both
   REST and MCP (an invalid kind surfaces the kind error, never the action
   error), and a 16 KiB + 1 serialized action is rejected for a non-document
-  kind but ACCEPTED for an arcana kind in the same MCP tool
+  kind but ACCEPTED for a site-account document kind in the same MCP tool
 - Bulk memory SQL projection elision:
   - Arcana rows with UTF-8 byte count > 16384 elide action content and add elided_action_fields
   - Arcana rows <= 16384 bytes and non-Arcana rows remain byte-identical and unelided
@@ -93,7 +93,12 @@ def test_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
 def _default_proposal_judge(monkeypatch: pytest.MonkeyPatch) -> FakeProposalJudge:
     fake = FakeProposalJudge(
         supported_proposal_kinds=frozenset(
-            {"arcana_source_add", "arcana_source_revise", "linear_progress_update"}
+            {
+                "arcana_source_add",
+                "arcana_source_revise",
+                "linear_progress_update",
+                "site_account_add",
+            }
         ),
         fingerprint_result=ProposalFingerprint(status=FINGERPRINT_DIGEST, digest="fp-test"),
         judge_result=ProposalVerdict(approved=False, decision_note=None),
@@ -207,6 +212,12 @@ def _sha(text_val: str) -> str:
 # ======================================================================
 # 0. Unit: service.max_proposal_action_bytes
 # ======================================================================
+
+
+def test_site_account_add_is_document_and_human_only() -> None:
+    assert "site_account_add" in service.DOCUMENT_PROPOSAL_KINDS
+    assert "site_account_add" in service.CROSS_BRAIN_KINDS
+    assert "site_account_add" in service.HUMAN_APPROVAL_ONLY_PROPOSAL_KINDS
 
 
 @pytest.mark.parametrize("kind", ["arcana_source_add", "arcana_source_revise"])
@@ -1132,7 +1143,7 @@ async def test_mcp_action_limit_is_per_kind(
 ) -> None:
     """The SAME 16,385-byte serialized action is rejected for
     ``linear_progress_update`` (16 KiB limit) and ACCEPTED for
-    ``arcana_source_add`` (4 MiB document-kind limit) -- the per-kind
+    ``site_account_add`` (4 MiB document-kind limit) -- the per-kind
     relaxation is live in the MCP tool, not just the REST route."""
     token = MagicMock()
     token.claims = _bot_claims()
@@ -1169,7 +1180,7 @@ async def test_mcp_action_limit_is_per_kind(
         test_session_factory,
         token,
         "proposals_submit",
-        _valid_proposal_body("arcana_source_add", action),
+        _valid_proposal_body("site_account_add", action),
     )
     assert "proposal_id" in res
 

@@ -7826,7 +7826,9 @@ MAX_PROPOSAL_KIND_LENGTH = 200
 # value there would otherwise flow straight into the DB-level dedup index.
 MAX_PROPOSAL_ACTION_BYTES = 16_384
 MAX_DOCUMENT_PROPOSAL_ACTION_BYTES = 4 * 1024 * 1024  # 4 MiB (TECH-7720)
-DOCUMENT_PROPOSAL_KINDS: frozenset[str] = frozenset({"arcana_source_add", "arcana_source_revise"})
+DOCUMENT_PROPOSAL_KINDS: frozenset[str] = frozenset(
+    {"arcana_source_add", "arcana_source_revise", "site_account_add"}
+)
 # TECH-9214: a catalog candidate carries a full concept-market version (assessments,
 # citations, fact-check rounds), well beyond the 16 KiB default but nowhere near a
 # document's size. Its own cap, so the document limit stays document-only.
@@ -8311,7 +8313,7 @@ IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
 # reviewers approve it, never a rules engine. ``site_catalog_match`` (BLU-18) is
 # decided by Arcadia staff, so the same applies.
 HUMAN_APPROVAL_ONLY_PROPOSAL_KINDS: frozenset[str] = frozenset(
-    {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND}
+    {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND, "site_account_add"}
 )
 
 # TECH-9214: kinds decided by an external reviewer system, not by the proposal
@@ -8512,7 +8514,7 @@ async def _dedup_or_insert_proposal(
 # no relationship check; the target only has to exist and be active. v1 is
 # human-only: every required owner (target's owner, plus the submitter's owner
 # when different) must approve, and the proposal is never auto-approved.
-CROSS_BRAIN_KINDS = frozenset({"arcana_source_add"})
+CROSS_BRAIN_KINDS = frozenset({"arcana_source_add", "site_account_add"})
 CROSS_BRAIN_ENABLED_ENV_VAR = "CROSS_BRAIN_PROPOSALS_ENABLED"
 CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER_ENV_VAR = "CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER"
 CROSS_BRAIN_MAX_PENDING_PER_TARGET_ENV_VAR = "CROSS_BRAIN_MAX_PENDING_PER_TARGET"
