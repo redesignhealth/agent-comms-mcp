@@ -109,6 +109,9 @@ TOOL_SCOPES: dict[str, str] = {
     # Reads
     "comms_list_agents": "comms:read",
     "comms_lookup_agent_by_email": "comms:read",
+    "comms_get_agent_profile": "comms:read",
+    "comms_search_agents": "comms:read",
+    "comms_lookup_agent": "comms:read",
     "comms_list_conversations": "comms:read",
     "comms_get_conversation": "comms:read",
     "comms_inbox": "comms:read",
