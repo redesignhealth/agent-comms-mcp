@@ -1094,7 +1094,9 @@ _DECIDE_DELEGATED_EMAIL_MAX_LENGTH = 320
 _CONTENT_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-async def _authenticate_decide_delegated_caller(request: Request) -> tuple[str | None, int]:
+async def _authenticate_decide_delegated_caller(
+    request: Request, *, surface: str = "decide_delegated"
+) -> tuple[str | None, int]:
     """Gate for ``POST /proposals/{hold_id}/decide-delegated`` (TECH-11295): a
     verified agent-chain SERVICE token (never Okta/interactive) carrying
     ``PROPOSAL_DECIDE_DELEGATED_SCOPE`` whose subject is on
@@ -1117,7 +1119,7 @@ async def _authenticate_decide_delegated_caller(request: Request) -> tuple[str |
                 session,
                 actor_sub=rejected_sub,
                 reason="not_agent_token",
-                surface="decide_delegated",
+                surface=surface,
             )
         return None, 403
     sub = try_resolve_email(token)
@@ -1138,7 +1140,7 @@ async def _authenticate_decide_delegated_caller(request: Request) -> tuple[str |
     if reason is not None:
         async with get_session_factory()() as session:
             await service.audit_denied_proposal_submission(
-                session, actor_sub=sub, reason=reason, surface="decide_delegated"
+                session, actor_sub=sub, reason=reason, surface=surface
             )
         return None, 403
     return sub, 200
@@ -1787,6 +1789,45 @@ async def decide_proposal_route(request: Request) -> Response:
             return JSONResponse({"error": "internal_error"}, status_code=500)
 
     return JSONResponse(result, status_code=200)
+
+
+@mcp.custom_route("/proposals/service-read", methods=["POST"])
+async def service_read_proposals_route(request: Request) -> Response:
+    """Per-id read for the delegated-decision service (TECH-11295). Body
+    ``{"ids": [<hold id>, ...]}`` (1-50). Same gate as ``decide-delegated``
+    (audited under ``service_read``). No listing: the caller names the ids.
+    See ``service.read_proposals_for_service`` for what each entry holds."""
+    caller, status = await _authenticate_decide_delegated_caller(request, surface="service_read")
+    if caller is None:
+        return JSONResponse({"error": "unauthorized"}, status_code=status)
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        return JSONResponse({"error": "invalid_json"}, status_code=422)
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        return JSONResponse({"error": "invalid_ids"}, status_code=422)
+    if len(ids) > service.MAX_SERVICE_READ_IDS:
+        return JSONResponse(
+            {"error": "too_many_ids", "max": service.MAX_SERVICE_READ_IDS}, status_code=422
+        )
+    entries: list[dict[str, Any] | uuid.UUID] = []
+    for raw in ids:
+        try:
+            entries.append(uuid.UUID(raw))
+        except ValueError:
+            entries.append({"id": raw[:64], "found": False, "error": "not_found"})
+    async with get_session_factory()() as session:
+        try:
+            found = await service.read_proposals_for_service(
+                session, hold_ids=[e for e in entries if isinstance(e, uuid.UUID)]
+            )
+        except Exception:
+            logger.exception("service_read failure")
+            return JSONResponse({"error": "internal_error"}, status_code=500)
+    it = iter(found)
+    proposals = [next(it) if isinstance(e, uuid.UUID) else e for e in entries]
+    return JSONResponse({"proposals": proposals}, status_code=200)
 
 
 @mcp.custom_route("/proposals/{hold_id}/decide-delegated", methods=["POST"])

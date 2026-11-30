@@ -6062,7 +6062,15 @@ ALLOWED_DENIAL_REASONS = frozenset({"not_agent_token", "missing_scope", "sub_not
 # "submit" is the default so every pre-existing call site/test (which never
 # passed a surface) keeps writing the exact same action string as before.
 PROPOSAL_SUBMITTER_SURFACES = frozenset(
-    {"submit", "get", "withdraw", "apply_record", "forward_refusal", "decide_delegated"}
+    {
+        "submit",
+        "get",
+        "withdraw",
+        "apply_record",
+        "forward_refusal",
+        "decide_delegated",
+        "service_read",
+    }
 )
 
 
@@ -11435,6 +11443,76 @@ async def decide_proposal_delegated(
     )
 
 
+MAX_SERVICE_READ_IDS = 50
+
+
+def _service_read_display_action(kind: str, action: Any) -> dict[str, Any]:
+    """The fields a person is shown for a delegable kind and nothing else: for
+    ``arcana_source_add`` only the filename and the first non-empty line of the
+    content; for ``linear_progress_update`` the action type, target and comment."""
+    a = action if isinstance(action, dict) else {}
+    if kind == "linear_progress_update":
+        return {
+            k: a[k] for k in ("action_type", "target_id", "comment") if isinstance(a.get(k), str)
+        }
+    out: dict[str, Any] = {}
+    if isinstance(a.get("filename"), str):
+        out["filename"] = a["filename"]
+    content = a.get("content")
+    if isinstance(content, str):
+        first = next((ln for ln in content.split("\n") if ln.strip()), "")
+        out["content"] = first[:300]
+    return out
+
+
+async def read_proposals_for_service(
+    session: AsyncSession, *, hold_ids: Sequence[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """``POST /proposals/service-read`` (TECH-11295): per-id state for the
+    delegated-decision service. One entry per requested id, in order; an
+    unknown id is ``{"id", "found": false, "error": "not_found"}``. Every found
+    entry has ``proposal_id``, ``kind``, ``status``, ``delegable``. Only a
+    delegable kind adds ``content_digest``, timestamps, ``cross_brain``
+    (a flag), ``decision_source`` (once decided) and the display ``action``.
+    Never returns the decider, notes, owner or a non-delegable kind's content."""
+    unique = list(dict.fromkeys(hold_ids))
+    rows = (
+        (await session.execute(select(ProposalHold).where(ProposalHold.id.in_(unique))))
+        .scalars()
+        .all()
+    )
+    by_id = {r.id: r for r in rows}
+    allowed = decide_delegated_kinds()
+    out: list[dict[str, Any]] = []
+    for hid in hold_ids:
+        hold = by_id.get(hid)
+        if hold is None:
+            out.append({"id": str(hid), "found": False, "error": "not_found"})
+            continue
+        delegable = hold.kind in allowed and hold.cross_brain is None
+        entry: dict[str, Any] = {
+            "proposal_id": str(hold.id),
+            "kind": hold.kind,
+            "status": hold.status,
+            "delegable": delegable,
+        }
+        if hold.kind in allowed:
+            entry["cross_brain"] = hold.cross_brain is not None
+        if delegable:
+            entry["content_digest"] = proposal_content_digest(
+                hold.kind, hold.action, hold.rationale
+            )
+            entry["created_at"] = _iso(hold.created_at)
+            entry["updated_at"] = _iso(hold.updated_at)
+            if hold.decided_at is not None:
+                entry["decided_at"] = _iso(hold.decided_at)
+            if hold.decision_source is not None:
+                entry["decision_source"] = hold.decision_source
+            entry["action"] = _service_read_display_action(hold.kind, hold.action)
+        out.append(entry)
+    return out
+
+
 async def post_message(
     session: AsyncSession,
     *,
@@ -12946,6 +13024,7 @@ __all__ = [
     "MAX_PROPOSAL_KIND_LENGTH",
     "MAX_PROPOSAL_STRING_FIELD_LENGTH",
     "MAX_RECONCILIATION_BATCH_SIZE",
+    "MAX_SERVICE_READ_IDS",
     "MAX_SITE_CATALOG_MATCH_ACTION_BYTES",
     "OWNERSHIP_CLIENTS",
     "OWNERSHIP_CLIENT_ENV_VAR",
@@ -13016,6 +13095,7 @@ __all__ = [
     "proposal_content_digest",
     "proposal_owner_email",
     "proposal_rate_limit_for",
+    "read_proposals_for_service",
     "reconcile_agent_ownership",
     "record_forward_refusal",
     "register_agent",

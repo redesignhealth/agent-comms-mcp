@@ -101,6 +101,7 @@ async def client(
                 methods=["POST"],
             ),
             Route("/proposals/{hold_id}/decide", main.decide_proposal_route, methods=["POST"]),
+            Route("/proposals/service-read", main.service_read_proposals_route, methods=["POST"]),
         ]
     )
     with (
@@ -501,3 +502,99 @@ class TestIdempotencyAndHumanPath:
             json={"decision": "approve"},
         )
         assert refused.status_code == 403
+
+
+async def _read(http_client: httpx.AsyncClient, ids: list[Any], token: str = _RELAY_TOKEN) -> Any:
+    return await http_client.post(
+        "/proposals/service-read",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"ids": ids},
+    )
+
+
+class TestServiceRead:
+    async def test_reads_several_ids_with_redaction(
+        self, client: _Client, session: AsyncSession, judge: FakeProposalJudge
+    ) -> None:
+        pending = await _seed(session, judge=judge)
+        decided = await _seed(session, target_id="TECH-2", judge=judge)
+        await _delegate(client[0], decided, await _digest(session, decided))
+        gmail = await _seed(session, kind="gmail_send", target_id="TECH-3", judge=judge)
+        arcana = await _seed(
+            session,
+            kind=_ARCANA,
+            target_id="doc-9",
+            judge=judge,
+            extra={"filename": "a.md", "content": "\n\nFirst line\nsecret second line"},
+        )
+        resp = await _read(client[0], [pending, decided, gmail, arcana, str(uuid.uuid4()), "junk"])
+        assert resp.status_code == 200
+        p_pending, p_decided, p_gmail, p_arcana, p_unknown, p_junk = resp.json()["proposals"]
+        assert p_pending["status"] == "pending"
+        assert p_pending["delegable"] is True
+        assert p_pending["content_digest"] == await _digest(session, pending)
+        assert p_pending["action"] == {
+            "action_type": "comment",
+            "target_id": "TECH-1",
+            "comment": "hello",
+        }
+        assert p_decided["status"] == "applied"
+        assert p_decided["decision_source"] == "human_delegated"
+        assert "decided_by_actor_id" not in p_decided
+        assert "decision_note" not in p_decided
+        assert p_gmail == {
+            "proposal_id": gmail,
+            "kind": "gmail_send",
+            "status": "pending",
+            "delegable": False,
+        }
+        assert p_arcana["action"] == {"filename": "a.md", "content": "First line"}
+        for missing in (p_unknown, p_junk):
+            assert missing["found"] is False
+            assert missing["error"] == "not_found"
+            assert "proposal_id" not in missing
+        assert _OWNER not in resp.text
+
+    async def test_cross_brain_is_not_delegable_and_has_no_content(
+        self, client: _Client, session: AsyncSession, judge: FakeProposalJudge
+    ) -> None:
+        pid = await _seed(session, kind=_ARCANA, target_id="doc-1", judge=judge)
+        hold = await _hold(session, pid)
+        hold.cross_brain = {"target_sub": "x", "required_owner_subs": [_OWNER, _OTHER]}
+        await session.commit()
+        entry = (await _read(client[0], [pid])).json()["proposals"][0]
+        assert entry == {
+            "proposal_id": pid,
+            "kind": _ARCANA,
+            "status": "pending",
+            "delegable": False,
+            "cross_brain": True,
+        }
+
+    async def test_cap_enforced(self, client: _Client) -> None:
+        ok = await _read(
+            client[0], [str(uuid.uuid4()) for _ in range(service.MAX_SERVICE_READ_IDS)]
+        )
+        assert ok.status_code == 200
+        too_many = await _read(
+            client[0], [str(uuid.uuid4()) for _ in range(service.MAX_SERVICE_READ_IDS + 1)]
+        )
+        assert too_many.status_code == 422
+        assert too_many.json()["error"] == "too_many_ids"
+        assert (await _read(client[0], [])).status_code == 422
+        assert (await _read(client[0], [5])).status_code == 422
+
+    async def test_agent_token_and_unlisted_sub_refused_and_audited(
+        self, client: _Client, session: AsyncSession, judge: FakeProposalJudge
+    ) -> None:
+        http_client, provider = client
+        provider.tokens["agent"] = _agent_jwt_token(_BOT, scopes=["comms:admin"], owner_sub=_OWNER)
+        provider.tokens["other"] = _agent_jwt_token(
+            "other-service", scopes=[PROPOSAL_DECIDE_DELEGATED_SCOPE]
+        )
+        pid = await _seed(session, judge=judge)
+        assert (await _read(http_client, [pid], token="agent")).status_code == 403
+        assert (await _read(http_client, [pid], token="other")).status_code == 403
+        assert (await _read(http_client, [pid], token="nope")).status_code == 401
+        assert await _audits(session, "denied.proposal_service_read_missing_scope")
+        assert await _audits(session, "denied.proposal_service_read_sub_not_allowed")
