@@ -1860,8 +1860,8 @@ of the owner's `GET /proposals/pending`. (`site_catalog_match`, BLU-18: its vend
 keyset-paged, oldest first) and forwards each pending proposal to the external system.
 
 **Action limits, transport bounds, and SQL projection elision (TECH-7720)**:
-- **Authoritative content limit (1 MiB)**: Arcana document proposals
-  (`kind IN ("arcana_source_add", "arcana_source_revise")`) allow up to
+- **Authoritative content limit (1 MiB)**: Document proposal kinds
+  (`kind IN ("arcana_source_add", "arcana_source_revise", "site_account_add")`) allow up to
   1,048,576 UTF-8 bytes (1 MiB) of document content. This limit is measured
   strictly on the UTF-8 bytes of `action.content` (provenance marker excluded);
   the `sha256` digest is computed over this exact byte stream.
@@ -2869,17 +2869,42 @@ inverse of `e1db7c2e6b70`'s (safe) widening.
 
 ## 10a. Cross-brain proposals (TECH-7665)
 
-Behind `CROSS_BRAIN_PROPOSALS_ENABLED` (default off). For `arcana_source_add`, `action.target`
-names another agent's brain. Proposing is open (the target only has to exist and be active; an
-unknown or suspended target is an opaque 404). The board moves `target` out of `action` onto the
-hold (`cross_brain`: canonical `target_sub`, `required_owner_subs` = the target's human owner plus
-the submitter's owner when different) and never auto-approves. `decide_proposal` records each
-required owner's approval in `approvals`; one reject ends it, and only the last outstanding
-approval claims and applies. Naming yourself is just an own-brain proposal. The dedup key includes
-the target. Per-submitter and per-target pending caps bound abuse
-(`CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER`, `..._PER_TARGET`). Bots see only the target and approval
-counts, never owner identities. The apply-record read carries `cross_brain` and `approvals` so the
-approvals service can verify every required owner approved the exact target before writing.
+Behind `CROSS_BRAIN_PROPOSALS_ENABLED` (default off), a global flag that enables cross-brain
+proposals for both `arcana_source_add` and `site_account_add` into any agent's brain. For both,
+`action.target` names another agent's brain. Proposing is open (the target only has to exist and be
+active; an unknown or suspended target is an opaque 404). The board moves `target` out of `action`
+onto the hold (`cross_brain`: canonical `target_sub`, `required_owner_subs` = the target's human
+owner plus the submitter's owner when different). The relevant owners must approve before apply,
+except that an operator-allowlisted judge rule may stand in for approvals for `arcana_source_add`;
+`site_account_add` is always human-approved. `decide_proposal` records each required owner's
+approval in `approvals`; one reject ends it, and only the last outstanding approval claims and
+applies. Naming yourself is just an own-brain proposal. The dedup key includes the target. The
+per-submitter pending cap (`CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER`, default 5) is shared across both
+kinds, so a sixth pending `site_account_add` returns 429. The cap check runs before dedup, so a byte-identical
+retry of a pending hold also returns 429 once the cap is reached. The per-target cap
+(`CROSS_BRAIN_MAX_PENDING_PER_TARGET`) also bounds abuse. Bots see only the target and approval counts,
+never owner identities. The apply-record read carries `cross_brain` and `approvals` so the approvals
+service can verify every required owner approved the exact target before writing.
+
+**Rollout of `site_account_add` (TECH-8404).** The board accepts the kind only when the approvals
+judge it loads in-process knows it. Enable it in this order: (1) Arcana with `hold_id` support,
+(2) a board image built from an `agent-comms-approvals` release that contains the kind, (3) the
+approvals service, (4) `CROSS_BRAIN_PROPOSALS_ENABLED` on the board, (5) intake with
+`ARCADIA_SITE_ACCOUNT_PROPOSALS=1`. Until step 2 and until step 4 a submission that names a target
+gets the same 422 `unsupported proposal kind: 'site_account_add'`, on purpose: the cross-brain switch
+check runs before the judge and hides the switch. Tell the two apart by checking
+`CROSS_BRAIN_PROPOSALS_ENABLED` and the pinned approvals release, or the server logs, not the response.
+
+`CROSS_BRAIN_PROPOSALS_ENABLED` is global. It also lets any bot propose `arcana_source_add` into any
+agent's brain, and if `CROSS_BRAIN_AUTO_APPROVE_RULES` is non-empty those rules can auto-approve
+such proposals. `site_account_add` is never auto-approved.
+
+Every site document waits for a person, so the submitter's sixth pending document gets HTTP 429, and
+so does a retry of a pending one, because the cap check runs before dedup (see the cap above).
+Intake submits over REST (`POST /proposals`) and retries a 429 with backoff. If every attempt gets
+one, it records the file as `submit_unknown` with "a resend is safe" and does not resend on its own:
+an operator resets that file's ledger claim after the earlier documents are decided. Before step 5,
+make sure someone will decide site documents as they arrive.
 
 **External resolution (`proposals_admin_resolve_external`, TECH-9214).** The external reviewer
 system closes a pending proposal of an externally resolved kind through one admin tool. It needs
@@ -2908,13 +2933,14 @@ a proposal already rejected this way is 200 `already_recorded` whatever the repe
 or an owner-decided kind: 404 `unknown_proposal`; not pending: 409 `already_decided`; bad body: 400
 `invalid_request`. It applies nothing and writes nothing outward.
 
-Optional, operator-controlled exception: `CROSS_BRAIN_AUTO_APPROVE_RULES` (comma-separated rule
-names, default empty). A judge verdict with `approved=True` and `rule=<name>` where the name is on
-that list stands in for the owners' approvals: the claim records `cross_brain.auto_rule` and an
-audit row (`proposal.cross_brain_auto_approved`), `decision_source` is `auto`, and `approvals`
-stays empty. The list is read live, at submit and again before the write, so removing a name stops
-a hold that has not yet applied. The criteria for a rule (who may submit, which targets, caps,
-screens) live in the judge plugin, not here; with the list empty nothing changes.
+Optional, operator-controlled exception for `arcana_source_add` only: `CROSS_BRAIN_AUTO_APPROVE_RULES`
+(comma-separated rule names, default empty). A judge verdict with `approved=True` and `rule=<name>`
+where the name is on that list stands in for the owners' approvals: the claim records
+`cross_brain.auto_rule` and an audit row (`proposal.cross_brain_auto_approved`), `decision_source`
+is `auto`, and `approvals` stays empty. `site_account_add` always requires human approval. The list
+is read live, at submit and again before the write, so removing a name stops a hold that has not yet
+applied. The criteria for a rule (who may submit, which targets, caps, screens) live in the judge
+plugin, not here; with the list empty nothing changes.
 
 ## 11. Deployment
 

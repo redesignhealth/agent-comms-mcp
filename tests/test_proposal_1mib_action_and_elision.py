@@ -13,7 +13,7 @@ Covers:
 - kind-field validation still PRECEDES the per-kind action-size check in both
   REST and MCP (an invalid kind surfaces the kind error, never the action
   error), and a 16 KiB + 1 serialized action is rejected for a non-document
-  kind but ACCEPTED for an arcana kind in the same MCP tool
+  kind but ACCEPTED for a site-account document kind in the same MCP tool
 - Bulk memory SQL projection elision:
   - Arcana rows with UTF-8 byte count > 16384 elide action content and add elided_action_fields
   - Arcana rows <= 16384 bytes and non-Arcana rows remain byte-identical and unelided
@@ -93,7 +93,12 @@ def test_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
 def _default_proposal_judge(monkeypatch: pytest.MonkeyPatch) -> FakeProposalJudge:
     fake = FakeProposalJudge(
         supported_proposal_kinds=frozenset(
-            {"arcana_source_add", "arcana_source_revise", "linear_progress_update"}
+            {
+                "arcana_source_add",
+                "arcana_source_revise",
+                "linear_progress_update",
+                "site_account_add",
+            }
         ),
         fingerprint_result=ProposalFingerprint(status=FINGERPRINT_DIGEST, digest="fp-test"),
         judge_result=ProposalVerdict(approved=False, decision_note=None),
@@ -209,7 +214,14 @@ def _sha(text_val: str) -> str:
 # ======================================================================
 
 
-@pytest.mark.parametrize("kind", ["arcana_source_add", "arcana_source_revise"])
+def test_site_account_add_is_document_and_human_only() -> None:
+    assert "site_account_add" in service.DOCUMENT_PROPOSAL_KINDS
+    assert "site_account_add" in service.CROSS_BRAIN_KINDS
+    assert "site_account_add" in service.HUMAN_APPROVAL_ONLY_PROPOSAL_KINDS
+    assert "site_account_add" in service.IMMUTABLE_PROPOSAL_KINDS
+
+
+@pytest.mark.parametrize("kind", ["arcana_source_add", "arcana_source_revise", "site_account_add"])
 def test_max_proposal_action_bytes_document_kinds_get_the_4mib_limit(kind: str) -> None:
     assert service.max_proposal_action_bytes(kind) == 4 * 1024 * 1024
     assert service.max_proposal_action_bytes(kind) == service.MAX_DOCUMENT_PROPOSAL_ACTION_BYTES
@@ -1131,9 +1143,8 @@ async def test_mcp_action_limit_is_per_kind(
     test_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """The SAME 16,385-byte serialized action is rejected for
-    ``linear_progress_update`` (16 KiB limit) and ACCEPTED for
-    ``arcana_source_add`` (4 MiB document-kind limit) -- the per-kind
-    relaxation is live in the MCP tool, not just the REST route."""
+    ``linear_progress_update`` (16 KiB limit) and ACCEPTED for both document
+    kinds (4 MiB limit) -- the per-kind relaxation is live in the MCP tool."""
     token = MagicMock()
     token.claims = _bot_claims()
     token.scopes = ["comms:proposals:write"]
@@ -1164,12 +1175,21 @@ async def test_mcp_action_limit_is_per_kind(
         exc_info.value
     )
 
-    res = await _call_mcp_tool(
+    res_arcana = await _call_mcp_tool(
         main,
         test_session_factory,
         token,
         "proposals_submit",
         _valid_proposal_body("arcana_source_add", action),
+    )
+    assert "proposal_id" in res_arcana
+
+    res = await _call_mcp_tool(
+        main,
+        test_session_factory,
+        token,
+        "proposals_submit",
+        _valid_proposal_body("site_account_add", action),
     )
     assert "proposal_id" in res
 
@@ -1392,6 +1412,40 @@ async def test_rest_owner_list_routes_surface_elision_and_single_get_does_not(
     assert len(hist) == 1
     assert "content" not in hist[0]["action"]
     assert hist[0]["elided_action_fields"] == {"content": {"utf8_bytes": 16_386, "chars": 8_193}}
+
+
+async def test_rest_site_account_add_elides_large_content(
+    client: tuple[httpx.AsyncClient, _FakeAuthProvider], session: AsyncSession
+) -> None:
+    http_client, _provider = client
+    owner_sub = "owner-site-account-rest@example.com"
+    content = "x" * 16_385
+    hold = ProposalHold(
+        id=uuid.uuid4(),
+        kind="site_account_add",
+        proposed_by_bot_id="bot-site-account-rest",
+        owner_sub=owner_sub,
+        action={"target_id": "site-account:doc-rest", "content": content},
+        rationale="seed",
+        confidence="high",
+        importance="high",
+        impact="high",
+        priority="high",
+        status="pending",
+        target_fingerprint="fp-site-account-rest",
+    )
+    session.add(hold)
+    await session.commit()
+    _register_interactive_token(client, "tok-site-account-human", owner_sub)
+
+    resp = await http_client.get(
+        "/proposals/pending", headers={"Authorization": "Bearer tok-site-account-human"}
+    )
+    assert resp.status_code == 200
+    proposal = resp.json()["proposals"][0]
+    assert proposal["proposal_id"] == str(hold.id)
+    assert proposal["action"] == {"target_id": "site-account:doc-rest"}
+    assert proposal["elided_action_fields"] == {"content": {"utf8_bytes": 16_385, "chars": 16_385}}
 
 
 async def test_mcp_bot_list_tools_surface_elision_and_get_does_not(

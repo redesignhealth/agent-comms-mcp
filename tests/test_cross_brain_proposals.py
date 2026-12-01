@@ -20,6 +20,7 @@ from exceptions import (
     AccessDeniedError,
     HoldAlreadyDecidedError,
     InvalidProposalActionError,
+    ProposalImmutableError,
     ProposalTargetUnavailableError,
     RateLimitExceededError,
 )
@@ -107,16 +108,18 @@ async def _submit(
     *,
     bot: str = SUBMITTER,
     owner: str = SUBMITTER_OWNER,
+    kind: str = KIND,
     target_id: str = "doc-1",
     judge: FakeProposalJudge | None = None,
     citations: list[dict[str, Any]] | None = None,
+    action: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return await create_proposal(
         session,
-        kind=KIND,
+        kind=kind,
         proposed_by_bot_id=bot,
         owner_sub=owner,
-        action=_action(ref, target_id, citations),
+        action=action if action is not None else _action(ref, target_id, citations),
         rationale="r",
         confidence="medium",
         importance="medium",
@@ -152,6 +155,32 @@ async def agents(session: AsyncSession) -> tuple[Agent, Agent]:
 
 
 class TestResolution:
+    async def test_site_account_add_accepts_target(
+        self, session: AsyncSession, agents: tuple[Agent, Agent]
+    ) -> None:
+        result = await _submit(session, TARGET, kind="site_account_add")
+        hold = await session.get(ProposalHold, uuid.UUID(result["proposal_id"]))
+        assert hold is not None
+        assert hold.cross_brain is not None
+        assert hold.cross_brain["target_sub"] == TARGET
+
+    async def test_site_account_add_resubmission_with_changed_content_is_rejected(
+        self, session: AsyncSession, agents: tuple[Agent, Agent]
+    ) -> None:
+        action = _action(TARGET)
+        action["content"] = "original content"
+        first = await _submit(session, TARGET, kind="site_account_add", action=action)
+
+        changed_action = {**action, "content": "changed content"}
+        with pytest.raises(ProposalImmutableError) as excinfo:
+            await _submit(session, TARGET, kind="site_account_add", action=changed_action)
+
+        assert excinfo.value.hold_id == first["proposal_id"]
+        assert excinfo.value.status == "pending"
+        hold = await session.get(ProposalHold, uuid.UUID(first["proposal_id"]))
+        assert hold is not None
+        assert hold.action["content"] == "original content"
+
     async def test_flag_off_refuses_target(
         self, session: AsyncSession, agents: tuple[Agent, Agent], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -294,6 +323,48 @@ class TestAutoApprovalRule:
             )
         ).scalar_one()
         assert audit["rule"] == "intake_site_documents"
+
+    async def test_site_account_add_remains_human_only_with_allowlisted_rule(
+        self,
+        session: AsyncSession,
+        agents: tuple[Agent, Agent],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv(CROSS_BRAIN_AUTO_RULES_ENV_VAR, "intake_site_documents")
+        judge = self._judge("intake_site_documents")
+        result = await _submit(session, TARGET, kind="site_account_add", judge=judge)
+
+        assert result["status"] == "pending"
+        assert judge.apply_calls == []
+        hold = (await session.execute(select(ProposalHold))).scalar_one()
+        assert hold.status == "pending"
+        assert hold.decision_source is None
+        assert "auto_rule" not in (hold.cross_brain or {})
+
+    async def test_site_account_add_identical_retry_stays_human_only_with_allowlisted_rule(
+        self,
+        session: AsyncSession,
+        agents: tuple[Agent, Agent],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv(CROSS_BRAIN_AUTO_RULES_ENV_VAR, "intake_site_documents")
+        action = _action(TARGET)
+        action["content"] = "same content"
+        first = await _submit(session, TARGET, kind="site_account_add", action=action)
+        retry = await _submit(
+            session,
+            TARGET,
+            kind="site_account_add",
+            action=action,
+            judge=self._judge("intake_site_documents"),
+        )
+
+        assert retry["proposal_id"] == first["proposal_id"]
+        assert retry["status"] == "pending"
+        hold = (await session.execute(select(ProposalHold))).scalar_one()
+        assert hold.status == "pending"
+        assert hold.decision_source is None
+        assert "auto_rule" not in (hold.cross_brain or {})
 
     @pytest.mark.parametrize("allowlist", [None, "", "another_rule"])
     async def test_a_rule_that_is_not_allowlisted_waits_for_the_owners(
@@ -478,6 +549,18 @@ class TestVisibility:
 
 
 class TestCaps:
+    async def test_default_per_submitter_cap_is_five(
+        self,
+        session: AsyncSession,
+        agents: tuple[Agent, Agent],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv(CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER_ENV_VAR, raising=False)
+        for index in range(5):
+            await _submit(session, TARGET, target_id=f"default-{index}")
+        with pytest.raises(RateLimitExceededError):
+            await _submit(session, TARGET, target_id="default-sixth")
+
     async def test_per_submitter_cap(
         self, session: AsyncSession, agents: tuple[Agent, Agent], monkeypatch: pytest.MonkeyPatch
     ) -> None:

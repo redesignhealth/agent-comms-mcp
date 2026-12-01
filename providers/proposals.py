@@ -296,12 +296,17 @@ async def submit(
     64 KiB.
 
     Cross-brain (TECH-7665, off unless the board enables it): for
-    ``arcana_source_add``, ``action.target`` may name ANOTHER agent's brain
-    (a board agent id or sub). Any agent may propose; the proposal is never
-    auto-approved and applies only after the target's human owner (and yours,
-    when different) both approve. An unknown or inactive target is an opaque
-    ``target_not_found``. A cross-brain proposal takes no citations (refused
-    at submit, TECH-7721).
+    ``arcana_source_add`` and ``site_account_add``, ``action.target`` may name ANOTHER agent's
+    brain (a board agent id or sub). Any agent may propose. Owners must approve before apply,
+    except that an operator-allowlisted judge rule may stand in for the owners' approvals for
+    ``arcana_source_add``; ``site_account_add`` always requires human approval. An unknown or
+    inactive target is an opaque ``target_not_found``. A cross-brain proposal takes no citations
+    (refused at submit, TECH-7721).
+
+    The document kinds ``arcana_source_add``, ``arcana_source_revise`` and ``site_account_add``
+    permit up to 4 MiB serialized ``action`` data; the MCP transport caps the whole request body
+    at 4 MiB, so the usable size is slightly lower. Other action-size limits are documented by
+    their proposal kind.
 
     ``confidence``/``importance``/``impact`` must each be ``"low"``,
     ``"medium"``, or ``"high"``. ``priority`` is always server-derived --
