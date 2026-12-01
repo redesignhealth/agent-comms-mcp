@@ -2887,13 +2887,20 @@ never owner identities. The apply-record read carries `cross_brain` and `approva
 service can verify every required owner approved the exact target before writing.
 
 **Rollout of `site_account_add` (TECH-8404).** The board accepts the kind only when the approvals
-judge it loads in-process knows it, so enable it in this order: (1) Arcana with `hold_id` support,
+judge it loads in-process knows it. Enable it in this order: (1) Arcana with `hold_id` support,
 (2) a board image built from an `agent-comms-approvals` release that contains the kind, (3) the
-approvals service, (4) intake with `ARCADIA_SITE_ACCOUNT_PROPOSALS=1`. Until step 2 a submission fails
-closed with 422 `unsupported proposal kind`. Turning on `CROSS_BRAIN_PROPOSALS_ENABLED` is part of
-the rollout and is global: it also lets any bot propose `arcana_source_add` into any agent's brain.
-Because every site document waits for a person, intake's sixth pending document returns 429 (see
-the cap above) until someone decides the earlier ones.
+approvals service, (4) `CROSS_BRAIN_PROPOSALS_ENABLED` on the board, (5) intake with
+`ARCADIA_SITE_ACCOUNT_PROPOSALS=1`. Before step 2 a submission fails closed with 422
+`unsupported proposal kind`; before step 4 a submission that names a target is refused for a
+different reason, so check which of the two you are seeing.
+
+`CROSS_BRAIN_PROPOSALS_ENABLED` is global. It also lets any bot propose `arcana_source_add` into any
+agent's brain, and if `CROSS_BRAIN_AUTO_APPROVE_RULES` is non-empty those rules can auto-approve
+such proposals. `site_account_add` is never auto-approved.
+
+Every site document waits for a person, so intake's sixth pending document returns 429, and so does
+a retry of a pending one, because the cap check runs before dedup. Deciding the earlier documents
+clears the queue; nothing else does. How intake handles a 429 has not been verified.
 
 **External resolution (`proposals_admin_resolve_external`, TECH-9214).** The external reviewer
 system closes a pending proposal of an externally resolved kind through one admin tool. It needs
