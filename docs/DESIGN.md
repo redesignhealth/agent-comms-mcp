@@ -2886,6 +2886,15 @@ retry of a pending hold also returns 429 once the cap is reached. The per-target
 never owner identities. The apply-record read carries `cross_brain` and `approvals` so the approvals
 service can verify every required owner approved the exact target before writing.
 
+**Rollout of `site_account_add` (TECH-8404).** The board accepts the kind only when the approvals
+judge it loads in-process knows it, so enable it in this order: (1) Arcana with `hold_id` support,
+(2) a board image built from an `agent-comms-approvals` release that contains the kind, (3) the
+approvals service, (4) intake with `ARCADIA_SITE_ACCOUNT_PROPOSALS=1`. Until step 2 a submission fails
+closed with 422 `unsupported proposal kind`. Turning on `CROSS_BRAIN_PROPOSALS_ENABLED` is part of
+the rollout and is global: it also lets any bot propose `arcana_source_add` into any agent's brain.
+Because every site document waits for a person, intake's sixth pending document returns 429 (see
+the cap above) until someone decides the earlier ones.
+
 **External resolution (`proposals_admin_resolve_external`, TECH-9214).** The external reviewer
 system closes a pending proposal of an externally resolved kind through one admin tool. It needs
 the `proposals:resolve_external` scope and a sub on `PROPOSAL_RESOLVE_EXTERNAL_ALLOWED_SUBS`
