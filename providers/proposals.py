@@ -297,11 +297,14 @@ async def submit(
 
     Cross-brain (TECH-7665, off unless the board enables it): for
     ``arcana_source_add`` and ``site_account_add``, ``action.target`` may name ANOTHER agent's
-    brain (a board agent id or sub). Any agent may propose; owners must approve before apply
-    unless an operator-allowlisted judge rule stands in for those approvals. An unknown or
-    inactive target is an opaque
-    ``target_not_found``. A cross-brain proposal takes no citations (refused
-    at submit, TECH-7721).
+    brain (a board agent id or sub). Any agent may propose. Owners must approve before apply,
+    except that an operator-allowlisted judge rule may stand in for the owners' approvals for
+    ``arcana_source_add``; ``site_account_add`` always requires human approval. An unknown or
+    inactive target is an opaque ``target_not_found``. A cross-brain proposal takes no citations
+    (refused at submit, TECH-7721).
+
+    Document proposal kinds permit up to 4 MiB serialized ``action`` data. Other action-size
+    limits are documented by their proposal kind.
 
     ``confidence``/``importance``/``impact`` must each be ``"low"``,
     ``"medium"``, or ``"high"``. ``priority`` is always server-derived --

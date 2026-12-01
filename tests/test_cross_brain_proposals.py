@@ -341,6 +341,31 @@ class TestAutoApprovalRule:
         assert hold.decision_source is None
         assert "auto_rule" not in (hold.cross_brain or {})
 
+    async def test_site_account_add_identical_retry_stays_human_only_with_allowlisted_rule(
+        self,
+        session: AsyncSession,
+        agents: tuple[Agent, Agent],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv(CROSS_BRAIN_AUTO_RULES_ENV_VAR, "intake_site_documents")
+        action = _action(TARGET)
+        action["content"] = "same content"
+        first = await _submit(session, TARGET, kind="site_account_add", action=action)
+        retry = await _submit(
+            session,
+            TARGET,
+            kind="site_account_add",
+            action=action,
+            judge=self._judge("intake_site_documents"),
+        )
+
+        assert retry["proposal_id"] == first["proposal_id"]
+        assert retry["status"] == "pending"
+        hold = (await session.execute(select(ProposalHold))).scalar_one()
+        assert hold.status == "pending"
+        assert hold.decision_source is None
+        assert "auto_rule" not in (hold.cross_brain or {})
+
     @pytest.mark.parametrize("allowlist", [None, "", "another_rule"])
     async def test_a_rule_that_is_not_allowlisted_waits_for_the_owners(
         self,
