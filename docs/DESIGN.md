@@ -2880,7 +2880,8 @@ except that an operator-allowlisted judge rule may stand in for approvals for `a
 approval in `approvals`; one reject ends it, and only the last outstanding approval claims and
 applies. Naming yourself is just an own-brain proposal. The dedup key includes the target. The
 per-submitter pending cap (`CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER`, default 5) is shared across both
-kinds, so a sixth pending `site_account_add` returns 429; the per-target cap
+kinds, so a sixth pending `site_account_add` returns 429. The cap check runs before dedup, so a byte-identical
+retry of a pending hold also returns 429 once the cap is reached. The per-target cap
 (`CROSS_BRAIN_MAX_PENDING_PER_TARGET`) also bounds abuse. Bots see only the target and approval counts,
 never owner identities. The apply-record read carries `cross_brain` and `approvals` so the approvals
 service can verify every required owner approved the exact target before writing.

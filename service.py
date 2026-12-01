@@ -8308,8 +8308,10 @@ IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
 # TECH-8951: kinds the board never auto-approves, whatever the judge plugin
 # returns (the kill switch and daily caps are irrelevant to them). A
 # ``gmail_send`` sends mail as the owner, so only the owner's own decide call
-# can approve it. Enforced in ``create_proposal`` on every submission,
-# including an identical retry that re-runs the judge against the open row.
+# can approve it. ``site_account_add`` writes into a site's shared account, so a
+# person always decides it, even when a cross-brain auto rule would apply.
+# Enforced in ``create_proposal`` on every submission, including an identical retry that
+# re-runs the judge against the open row.
 # ``catalog_candidate`` (TECH-9214) changes the opportunity catalog, so only its
 # reviewers approve it, never a rules engine. ``site_catalog_match`` (BLU-18) is
 # decided by Arcadia staff, so the same applies.

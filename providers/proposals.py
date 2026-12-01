@@ -303,8 +303,10 @@ async def submit(
     inactive target is an opaque ``target_not_found``. A cross-brain proposal takes no citations
     (refused at submit, TECH-7721).
 
-    Document proposal kinds permit up to 4 MiB serialized ``action`` data. Other action-size
-    limits are documented by their proposal kind.
+    The document kinds ``arcana_source_add``, ``arcana_source_revise`` and ``site_account_add``
+    permit up to 4 MiB serialized ``action`` data; the MCP transport caps the whole request body
+    at 4 MiB, so the usable size is slightly lower. Other action-size limits are documented by
+    their proposal kind.
 
     ``confidence``/``importance``/``impact`` must each be ``"low"``,
     ``"medium"``, or ``"high"``. ``priority`` is always server-derived --
