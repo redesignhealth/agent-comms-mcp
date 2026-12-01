@@ -2890,17 +2890,21 @@ service can verify every required owner approved the exact target before writing
 judge it loads in-process knows it. Enable it in this order: (1) Arcana with `hold_id` support,
 (2) a board image built from an `agent-comms-approvals` release that contains the kind, (3) the
 approvals service, (4) `CROSS_BRAIN_PROPOSALS_ENABLED` on the board, (5) intake with
-`ARCADIA_SITE_ACCOUNT_PROPOSALS=1`. Before step 2 a submission fails closed with 422
-`unsupported proposal kind`; before step 4 a submission that names a target is refused for a
-different reason, so check which of the two you are seeing.
+`ARCADIA_SITE_ACCOUNT_PROPOSALS=1`. Until step 2 and until step 4 a submission that names a target
+gets the same 422 `unsupported proposal kind: 'site_account_add'`, on purpose: the cross-brain switch
+check runs before the judge and hides the switch. Tell the two apart by checking
+`CROSS_BRAIN_PROPOSALS_ENABLED` and the pinned approvals release, or the server logs, not the response.
 
 `CROSS_BRAIN_PROPOSALS_ENABLED` is global. It also lets any bot propose `arcana_source_add` into any
 agent's brain, and if `CROSS_BRAIN_AUTO_APPROVE_RULES` is non-empty those rules can auto-approve
 such proposals. `site_account_add` is never auto-approved.
 
-Every site document waits for a person, so intake's sixth pending document returns 429, and so does
-a retry of a pending one, because the cap check runs before dedup. Deciding the earlier documents
-clears the queue; nothing else does. How intake handles a 429 has not been verified.
+Every site document waits for a person, so the submitter's sixth pending document gets HTTP 429, and
+so does a retry of a pending one, because the cap check runs before dedup (see the cap above).
+Intake submits over REST (`POST /proposals`) and retries a 429 with backoff. If every attempt gets
+one, it records the file as `submit_unknown` with "a resend is safe" and does not resend on its own:
+an operator resets that file's ledger claim after the earlier documents are decided. Before step 5,
+make sure someone will decide site documents as they arrive.
 
 **External resolution (`proposals_admin_resolve_external`, TECH-9214).** The external reviewer
 system closes a pending proposal of an externally resolved kind through one admin tool. It needs
