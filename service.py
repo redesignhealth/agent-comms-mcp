@@ -7848,8 +7848,8 @@ DOCUMENT_PROPOSAL_CONTENT_ELISION_BYTES = 16_384
 def max_proposal_action_bytes(kind: str | None) -> int:
     """Return maximum allowed serialized bytes for ``action`` given ``kind``.
 
-    Document proposal kinds (arcana_source_add/revise) are permitted up to 4 MiB
-    to accommodate up to 1 MiB of UTF-8 content with JSON Unicode escaping and
+    Document proposal kinds (arcana source add/revise and site-account add) are permitted up to
+    4 MiB to accommodate up to 1 MiB of UTF-8 content with JSON Unicode escaping and
     associated action metadata (TECH-7720). ``catalog_candidate`` gets 256 KiB
     (TECH-9214) and ``site_catalog_match`` 64 KiB (BLU-18). All other proposal kinds retain
     the default 16 KiB limit.
@@ -8299,7 +8299,8 @@ def _proposal_resubmission_snapshot(hold: ProposalHold) -> tuple[Any, ...]:
 # ``catalog_candidate`` (TECH-9214) is immutable for the same reason: the reviewer
 # decides on exactly the payload that was forwarded to the catalog.
 # ``site_catalog_match`` (BLU-18) likewise: staff decide on exactly the match that
-# Arcadia received.
+# Arcadia received. ``site_account_add`` may name another agent's brain through
+# ``action["target"]`` when cross-brain is enabled.
 IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
     {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND, "site_account_add"}
 )
@@ -8511,9 +8512,10 @@ async def _dedup_or_insert_proposal(
 # --- TECH-7665: cross-brain proposals -----------------------------------------
 # A proposal of one of these kinds may name ANOTHER agent's brain in
 # ``action["target"]`` (a board agent id or board sub). Open proposing: there is
-# no relationship check; the target only has to exist and be active. v1 is
-# human-only: every required owner (target's owner, plus the submitter's owner
-# when different) must approve, and the proposal is never auto-approved.
+# no relationship check; the target only has to exist and be active. Both
+# ``arcana_source_add`` and ``site_account_add`` require every relevant human
+# owner to approve when cross-brain is enabled, unless an operator-allowlisted
+# judge rule explicitly stands in for those approvals.
 CROSS_BRAIN_KINDS = frozenset({"arcana_source_add", "site_account_add"})
 CROSS_BRAIN_ENABLED_ENV_VAR = "CROSS_BRAIN_PROPOSALS_ENABLED"
 CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER_ENV_VAR = "CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER"
@@ -9045,6 +9047,7 @@ async def create_proposal(
         # owner (e.g. gmail_send), even if an out-of-repo judge plugin says so.
         judged_status = "pending"
         decision_note = f"{kind} proposals always require human approval"
+        cross_brain_auto_rule = None
 
     auto_approved_at: datetime | None = None
     if judged_status == "approved":

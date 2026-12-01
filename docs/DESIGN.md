@@ -2869,11 +2869,12 @@ inverse of `e1db7c2e6b70`'s (safe) widening.
 
 ## 10a. Cross-brain proposals (TECH-7665)
 
-Behind `CROSS_BRAIN_PROPOSALS_ENABLED` (default off). For `arcana_source_add`, `action.target`
-names another agent's brain. Proposing is open (the target only has to exist and be active; an
+Behind `CROSS_BRAIN_PROPOSALS_ENABLED` (default off). For `arcana_source_add` and
+`site_account_add`, `action.target` names another agent's brain. Proposing is open (the target only has to exist and be active; an
 unknown or suspended target is an opaque 404). The board moves `target` out of `action` onto the
 hold (`cross_brain`: canonical `target_sub`, `required_owner_subs` = the target's human owner plus
-the submitter's owner when different) and never auto-approves. `decide_proposal` records each
+the submitter's owner when different). Their approvals are required before apply unless an
+operator-allowlisted judge rule stands in for those approvals. `decide_proposal` records each
 required owner's approval in `approvals`; one reject ends it, and only the last outstanding
 approval claims and applies. Naming yourself is just an own-brain proposal. The dedup key includes
 the target. Per-submitter and per-target pending caps bound abuse

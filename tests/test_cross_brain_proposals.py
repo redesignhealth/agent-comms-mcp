@@ -339,6 +339,7 @@ class TestAutoApprovalRule:
         hold = (await session.execute(select(ProposalHold))).scalar_one()
         assert hold.status == "pending"
         assert hold.decision_source is None
+        assert "auto_rule" not in (hold.cross_brain or {})
 
     @pytest.mark.parametrize("allowlist", [None, "", "another_rule"])
     async def test_a_rule_that_is_not_allowlisted_waits_for_the_owners(
@@ -524,8 +525,12 @@ class TestVisibility:
 
 class TestCaps:
     async def test_default_per_submitter_cap_is_five(
-        self, session: AsyncSession, agents: tuple[Agent, Agent]
+        self,
+        session: AsyncSession,
+        agents: tuple[Agent, Agent],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.delenv(CROSS_BRAIN_MAX_PENDING_PER_SUBMITTER_ENV_VAR, raising=False)
         for index in range(5):
             await _submit(session, TARGET, target_id=f"default-{index}")
         with pytest.raises(RateLimitExceededError):
