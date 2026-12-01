@@ -8301,7 +8301,7 @@ def _proposal_resubmission_snapshot(hold: ProposalHold) -> tuple[Any, ...]:
 # ``site_catalog_match`` (BLU-18) likewise: staff decide on exactly the match that
 # Arcadia received.
 IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
-    {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND}
+    {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND, "site_account_add"}
 )
 
 # TECH-8951: kinds the board never auto-approves, whatever the judge plugin
