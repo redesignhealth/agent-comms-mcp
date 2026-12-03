@@ -260,8 +260,33 @@ async def test_no_fact_when_review_reason_given(world: _World) -> None:
     assert await world.reply_fact(review_reason="please check") is None
 
 
-async def test_no_fact_when_about_seq_is_future(world: _World) -> None:
-    assert await world.reply_fact("task_report", {"status": "in_progress", "about_seq": 99}) is None
+@pytest.mark.parametrize("about_seq", [2, 99])
+async def test_no_fact_when_about_seq_is_future(world: _World, about_seq: int) -> None:
+    payload = {"status": "in_progress", "about_seq": about_seq}
+    assert await world.reply_fact("task_report", payload) is None
+
+
+async def test_no_fact_for_message_type_outside_reply_set(world: _World) -> None:
+    await world.post(world.assignee, "task_assign", {"action": "report_status"})
+    assert world.recorder.last.task_reply is None
+
+
+async def test_fact_names_newest_task_assign(world: _World) -> None:
+    await service.post_message(
+        world.session,
+        actor_sub=world.assigner.sub,
+        sender_agent_id=world.assigner.id,
+        conversation_id=world.conversation.id,
+        message_type="task_assign",
+        payload={"action": "report_status"},
+        ownership_client=world.client,
+        risk_scorer=plugins.BoundaryCrossingScorer(),
+        auto_approver=plugins.EscalateAllAutoApprover(),
+        notifier=plugins.LogOnlyNotifier(),
+        docs_verifier=None,
+    )
+    fact = await world.reply_fact()
+    assert fact is not None and fact.task_assign_seq == 2
 
 
 async def test_no_fact_when_sender_has_pending_hold_in_conversation(world: _World) -> None:
