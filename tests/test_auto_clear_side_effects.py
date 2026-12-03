@@ -189,3 +189,37 @@ async def test_human_approved_task_complete_closes_conversation(session: AsyncSe
         active_checker=plugins.AlwaysActiveChecker(),
     )
     assert await _state(session, conversation) == "completed"
+
+
+async def test_auto_cleared_terminal_opener_writes_one_close_audit(session: AsyncSession) -> None:
+    opener = await _register(session, "opener")
+    target = await _register(session, "opener-target")
+    conversation = await service.start_conversation(
+        session,
+        actor_sub=opener.sub,
+        initiator_agent_id=opener.id,
+        conversation_type="open",
+        target_agent_ids=[target.id],
+        initial_message={"reason": "no_longer_needed"},
+        message_type="task_cancel",
+        ownership_client=_FakeOwnershipClient({}),
+        risk_scorer=_AlwaysHighRisk(),
+        auto_approver=_ClearAll(),
+        notifier=plugins.LogOnlyNotifier(),
+        active_checker=plugins.AlwaysActiveChecker(),
+        docs_verifier=None,
+    )
+    assert await _state(session, conversation) == "canceled"
+    closes = (
+        (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.conversation_id == conversation.id,
+                    AuditLog.action == "conversation.close",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [c.detail for c in closes] == [{"new_state": "canceled", "via": "task_cancel"}]

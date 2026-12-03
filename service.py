@@ -3964,21 +3964,6 @@ async def start_conversation(
                 "hold_id": str(result.id) if isinstance(result, ApprovalHold) else None,
             },
         )
-        if isinstance(result, Message):
-            # Cleared inline: the real content posts as seq 2 in the SAME
-            # transaction -- apply the same terminal-type state transition
-            # post_message would apply for any other message insert.
-            new_state = resulting_conversation_state(message_type)
-            if new_state is not None:
-                conversation.state = new_state
-                _audit(
-                    session,
-                    actor_sub=actor_sub,
-                    action="conversation.close",
-                    agent_id=initiator.id,
-                    conversation_id=conversation.id,
-                    detail={"new_state": new_state, "via": message_type},
-                )
         await session.commit()
         if isinstance(result, ApprovalHold):
             await _fire_approval_notifier(
@@ -4032,17 +4017,13 @@ async def start_conversation(
     # this intentionally can't reach here (it needs the kwarg this call
     # omits), which is fine: at creation zero participants have declined
     # yet, so it would always resolve to a no-op transition regardless.
-    new_state = resulting_conversation_state(message_type)
-    if new_state is not None:
-        conversation.state = new_state
-        _audit(
-            session,
-            actor_sub=actor_sub,
-            action="conversation.close",
-            agent_id=initiator.id,
-            conversation_id=conversation.id,
-            detail={"new_state": new_state, "via": message_type},
-        )
+    await _apply_message_state_transition(
+        session,
+        conversation=conversation,
+        message_type=message_type,
+        actor_sub=actor_sub,
+        agent_id=initiator.id,
+    )
 
     # TECH-9907: every target is still `invited` here (and cannot read yet), so
     # there is no recipient to wake; this only opens the opener's own session.
