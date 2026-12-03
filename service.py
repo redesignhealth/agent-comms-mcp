@@ -239,6 +239,7 @@ from plugins import (
     ProposalTargetError,
     RiskScorer,
     RiskScoringInfraError,
+    TaskReplyFact,
     resolve_plugin,
 )
 from plugins import (
@@ -5607,6 +5608,80 @@ async def _apply_message_state_transition(
     )
 
 
+TASK_REPLY_MESSAGE_TYPES = frozenset(
+    {"note", "task_report", "task_complete", "task_decline", "needs_clarification"}
+)
+TASK_REPLY_MAX_AGE = timedelta(days=7)
+
+
+async def _task_reply_fact(
+    session: AsyncSession,
+    *,
+    sender: Agent,
+    conversation: Conversation,
+    message_type: str,
+    validated: dict[str, Any],
+    boundary_participants: list[ParticipantInfo],
+    scorer_risk_reason: str | None,
+    review_reason_requested: bool,
+) -> TaskReplyFact | None:
+    """Return the fact when a scorer hold answers the creator's own delivered
+    ``task_assign``, else ``None``. Caller holds the conversation row lock and
+    has not yet inserted the hold. The board states the fact; the
+    ``AutoApprover`` decides what it is worth.
+    """
+    if (
+        sender.is_shared
+        or scorer_risk_reason is None
+        or review_reason_requested
+        or message_type not in TASK_REPLY_MESSAGE_TYPES
+        or len(boundary_participants) != 1
+        or boundary_participants[0].agent_id != conversation.created_by
+        or boundary_participants[0].status != "active"
+    ):
+        return None
+    now = _now()
+    assign = (
+        await session.execute(
+            select(Message.seq, Message.created_at)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.type == "task_assign",
+                Message.sender_id == conversation.created_by,
+            )
+            .order_by(Message.seq.desc())
+            .limit(1)
+        )
+    ).first()
+    if assign is None or assign.created_at < now - TASK_REPLY_MAX_AGE:
+        return None
+    about_seq = validated.get("about_seq")
+    if about_seq is not None:
+        max_seq = (
+            await session.execute(
+                select(func.max(Message.seq)).where(Message.conversation_id == conversation.id)
+            )
+        ).scalar_one()
+        if about_seq > max_seq:
+            return None
+    pending = (
+        await session.execute(
+            select(ApprovalHold.id)
+            .where(
+                ApprovalHold.conversation_id == conversation.id,
+                ApprovalHold.sender_agent_id == sender.id,
+                ApprovalHold.kind == "message",
+                ApprovalHold.status.in_(("pending_auto", "pending_human")),
+                ApprovalHold.expires_at > now,
+            )
+            .limit(1)
+        )
+    ).first()
+    if pending is not None:
+        return None
+    return TaskReplyFact(assigner_agent_id=conversation.created_by, task_assign_seq=assign.seq)
+
+
 async def _divert_high_risk_message(
     session: AsyncSession,
     *,
@@ -5624,6 +5699,7 @@ async def _divert_high_risk_message(
     participants: list[ParticipantInfo],
     sender_sub: str,
     extra_audit_detail: dict[str, Any] | None = None,
+    task_reply: TaskReplyFact | None = None,
 ) -> Message | ApprovalHold:
     """Create the ``approval_holds`` row for a high-risk verdict, run the
     injected ``AutoApprover`` inline, and either post the message
@@ -5707,6 +5783,7 @@ async def _divert_high_risk_message(
             # over anything a caller-supplied extra_audit_detail happens to
             # collide with, not be silently overwritten by it.
             **(extra_audit_detail or {}),
+            **({"task_reply_assign_seq": task_reply.task_assign_seq} if task_reply else {}),
             "hold_id": str(hold.id),
             "risk_reason": risk_reason,
             "risk_scorer": hold_risk_scorer,
@@ -5728,6 +5805,7 @@ async def _divert_high_risk_message(
         risk_reason=risk_reason,
         participants=participants,
         sender_sub=sender_sub,
+        task_reply=task_reply,
     )
     decision = await auto_approver.review(ctx)
     if risk_reason == AGENT_REQUESTED_RISK_REASON:
@@ -11502,6 +11580,18 @@ async def post_message(
         await _deny_rate_limited_holds(
             session, actor_sub=actor_sub, sender_agent_id=sender_agent_id
         )
+        # Must run before the hold insert: its own pending-hold check would
+        # otherwise see this message's hold.
+        task_reply = await _task_reply_fact(
+            session,
+            sender=sender,
+            conversation=conversation,
+            message_type=message_type,
+            validated=validated,
+            boundary_participants=boundary_participants,
+            scorer_risk_reason=scorer_risk_reason,
+            review_reason_requested=review_reason_requested,
+        )
         result = await _divert_high_risk_message(
             session,
             actor_sub=actor_sub,
@@ -11509,6 +11599,7 @@ async def post_message(
             sender_agent_id=sender_agent_id,
             owner_sub_claim=owner_sub_claim,
             owner_sub_fallback=sender.owner_sub,
+            task_reply=task_reply,
             message_type=message_type,
             schema_version=schema_version,
             payload=validated,

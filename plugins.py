@@ -646,6 +646,14 @@ class ParticipantInfo(NamedTuple):
     sub: str
 
 
+class TaskReplyFact(NamedTuple):
+    """Structural fact: the held message answers a ``task_assign`` the
+    conversation's creator delivered. States no trust; the approver judges."""
+
+    assigner_agent_id: uuid.UUID
+    task_assign_seq: int
+
+
 class HoldContext(NamedTuple):
     """Everything an ``AutoApprover`` needs to review one hold.
 
@@ -691,6 +699,7 @@ class HoldContext(NamedTuple):
     risk_reason: str
     participants: list[ParticipantInfo]
     sender_sub: str
+    task_reply: TaskReplyFact | None = None
 
 
 class AutoApprover(Protocol):
