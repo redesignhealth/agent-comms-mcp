@@ -223,3 +223,89 @@ async def test_auto_cleared_terminal_opener_writes_one_close_audit(session: Asyn
         .all()
     )
     assert [c.detail for c in closes] == [{"new_state": "canceled", "via": "task_cancel"}]
+
+
+class _ClearWith:
+    def __init__(self, detail: dict[str, Any] | None) -> None:
+        self._detail = detail
+
+    async def review(self, ctx: plugins.HoldContext) -> plugins.AutoDecision:
+        return plugins.AutoDecision(cleared=True, detail=self._detail)
+
+
+async def _auto_approve_detail(session: AsyncSession, conversation: Any) -> dict[str, Any]:
+    row = (
+        await session.execute(
+            select(AuditLog).where(
+                AuditLog.conversation_id == conversation.id,
+                AuditLog.action == "approval.auto_approve",
+            )
+        )
+    ).scalar_one()
+    return row.detail
+
+
+async def test_auto_approve_audit_names_rule(session: AsyncSession) -> None:
+    _assigner, assignee, conversation, client = await _task(session)
+    await _post_held(
+        session,
+        sender=assignee,
+        conversation=conversation,
+        client=client,
+        message_type="note",
+        payload={"text": "hello"},
+        auto_approver=_ClearWith({"rule": "task_reply_to_site", "other": 1}),
+    )
+    detail = await _auto_approve_detail(session, conversation)
+    assert detail["rule"] == "task_reply_to_site"
+    assert set(detail) == {"hold_id", "rule"}
+
+
+@pytest.mark.parametrize("approver_detail", [None, {}, {"rule": 5}, {"rule": None}])
+async def test_auto_approve_audit_omits_rule_without_string_rule(
+    session: AsyncSession, approver_detail: dict[str, Any] | None
+) -> None:
+    _assigner, assignee, conversation, client = await _task(session)
+    await _post_held(
+        session,
+        sender=assignee,
+        conversation=conversation,
+        client=client,
+        message_type="note",
+        payload={"text": "hello"},
+        auto_approver=_ClearWith(approver_detail),
+    )
+    assert set(await _auto_approve_detail(session, conversation)) == {"hold_id"}
+
+
+async def test_invite_auto_approve_audit_names_rule(session: AsyncSession) -> None:
+    assigner, _assignee, conversation, client = await _task(session)
+    await service.post_message(
+        session,
+        actor_sub=assigner.sub,
+        sender_agent_id=assigner.id,
+        conversation_id=conversation.id,
+        message_type="note",
+        payload={"text": "hello"},
+        ownership_client=client,
+        risk_scorer=plugins.BoundaryCrossingScorer(),
+        auto_approver=plugins.EscalateAllAutoApprover(),
+        notifier=plugins.LogOnlyNotifier(),
+        docs_verifier=None,
+    )
+    new_agent = await _register(session, "invitee")
+    client._owners_by_agent_id[new_agent.id] = {"is_shared": False, "owners": ["dan"]}
+    await service.invite(
+        session,
+        actor_sub=assigner.sub,
+        inviter_agent_id=assigner.id,
+        conversation_id=conversation.id,
+        target_agent_id=new_agent.id,
+        ownership_client=client,
+        active_checker=plugins.AlwaysActiveChecker(),
+        auto_approver=_ClearWith({"rule": "internal_invite", "other": 1}),
+        notifier=plugins.LogOnlyNotifier(),
+    )
+    detail = await _auto_approve_detail(session, conversation)
+    assert detail["rule"] == "internal_invite"
+    assert set(detail) == {"hold_id", "rule"}

@@ -225,6 +225,7 @@ from plugins import (
     ApprovalNotification,
     ApprovalNotifier,
     AutoApprover,
+    AutoDecision,
     DocsVerificationContext,
     DocsVerificationInfraError,
     DocsVerificationResult,
@@ -5581,6 +5582,13 @@ async def _insert_message_for_hold(
     return message, next_seq
 
 
+def _auto_approve_detail(hold: ApprovalHold, decision: AutoDecision) -> dict[str, Any]:
+    """``approval.auto_approve`` audit detail: the hold, plus the clearing rule
+    when the approver names one as a string."""
+    rule = (decision.detail or {}).get("rule")
+    return {"hold_id": str(hold.id), **({"rule": rule} if isinstance(rule, str) else {})}
+
+
 async def _apply_message_state_transition(
     session: AsyncSession,
     *,
@@ -5833,7 +5841,7 @@ async def _divert_high_risk_message(
             agent_id=sender_agent_id,
             conversation_id=conversation.id,
             message_id=message.id,
-            detail={"hold_id": str(hold.id)},
+            detail=_auto_approve_detail(hold, decision),
         )
         _audit(
             session,
@@ -5997,7 +6005,7 @@ async def _divert_invite_for_approval(
             action="approval.auto_approve",
             agent_id=inviter_agent_id,
             conversation_id=conversation.id,
-            detail={"hold_id": str(hold.id)},
+            detail=_auto_approve_detail(hold, decision),
         )
         _audit(
             session,
