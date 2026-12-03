@@ -84,7 +84,9 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   outcomes/signals).
 - Schema version 5 adds optional fields; omit any you have no evidence for. On a concept (also
   payload.concept): taxonomy_area_code (the code of a taxonomy area) and workflow_label; value_types
-  may also use "quality" and "experience". On a pair's version: problem, solution_approach,
+  may also use "quality" and "experience". Area codes come from Arcadia's managed taxonomy list;
+  an unknown code is refused with unknown_taxonomy_area, so do not copy the example's code unless it
+  fits your concept. On a pair's version: problem, solution_approach,
   likely_sponsor_role, next_step, impact_formula, impact_inputs [{name, value (number or
   text), unit,
   source_note}], outcomes [{outcome_type clinical | financial | patient_experience |
@@ -283,9 +285,9 @@ def _brief_example() -> dict[str, Any]:
                 "slug": "prior-authorization-automation",
                 "name": "Prior authorization automation",
                 "summary": "Checks payer rules and assembles the request before staff touch it.",
-                "domain_code": "revenue-cycle",
+                "domain_code": "revenue-cycle-management",
                 "value_types": ["cost", "quality"],
-                "taxonomy_area_code": "revenue-cycle-access",
+                "taxonomy_area_code": "prior-authorization",
                 "workflow_label": "Prior authorization",
             },
             "version": {

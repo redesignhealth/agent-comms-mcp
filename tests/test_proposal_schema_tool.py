@@ -151,6 +151,14 @@ class TestTool:
         assert payload["schema_version"] == 5
         assert {"research_skill_version"} <= set(payload)
         assert {"taxonomy_area_code", "workflow_label"} <= set(payload["concept"])
+        # Pinned to a small subset of the area codes seeded by Arcadia migration
+        # 0093_catalog_taxonomy (an area code is the kebab-case of its name) and of the domain
+        # codes seeded by 0064_catalog_w15_domains; an unknown area code is refused with
+        # unknown_taxonomy_area.
+        area_codes = {"prior-authorization", "denials-and-appeals"}
+        assert payload["concept"]["taxonomy_area_code"] in area_codes
+        assert payload["concept"]["domain_code"] in {"revenue-cycle-management"}
+        assert "unknown_taxonomy_area" in out["guide"]
         version = payload["version"]
         assert {
             "problem",
