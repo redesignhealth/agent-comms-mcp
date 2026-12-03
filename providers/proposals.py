@@ -258,7 +258,7 @@ async def submit(
     ``create``/``upsert`` carry ``payload`` (Arcadia's candidate payload schema:
     a concept for ``concept:<slug>``, a concept-market version for ``pair:...``, a
     capability map for ``capability_map:<slug>`` (``upsert`` only; read the rubric with
-    ``catalog_capabilities``)),
+    ``catalog_capabilities``; a concept's ``taxonomy_area_code`` comes from ``catalog_taxonomy``)),
     a non-empty ``fact_check`` log (no minimum score) and, optionally, up to 10
     ``citations`` that each must resolve to YOUR OWN stored sources (same
     citation shape and check as Arcana brain proposals). ``base_version``

@@ -87,7 +87,9 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   may also use "quality" and "experience". Choose taxonomy_area_code from the list catalog_taxonomy
   returns (read it once per task); never invent a code, an unknown one is refused with
   unknown_taxonomy_area, and do not copy the example's code unless it fits your
-  concept. On a pair's version: problem, solution_approach,
+  concept. Only an AREA code is sent, as taxonomy_area_code; a taxonomy DOMAIN code is not the
+  concept's domain_code (different lists). If catalog_taxonomy is unavailable or not configured,
+  leave taxonomy_area_code and workflow_label out, say so, and never guess. On a pair's version: problem, solution_approach,
   likely_sponsor_role, next_step, impact_formula, impact_inputs [{name, value (number or
   text), unit,
   source_note}], outcomes [{outcome_type clinical | financial | patient_experience |

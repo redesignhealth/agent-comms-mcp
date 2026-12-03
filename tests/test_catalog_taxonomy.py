@@ -91,7 +91,7 @@ class TestTaxonomy:
         assert arcadia.exchanges == 2
 
     async def test_404_says_not_available_yet(self, main: Any) -> None:
-        with pytest.raises(ToolError, match="not available yet"):
+        with pytest.raises(ToolError, match="could not be found"):
             await _taxonomy(main, Arcadia(row=lambda r: httpx.Response(404)))
 
     @pytest.mark.parametrize(
@@ -146,6 +146,24 @@ class TestTaxonomy:
 
 
 class TestProjectTaxonomy:
+    @pytest.mark.parametrize(
+        "domain",
+        [
+            {k: v for k, v in DOMAINS[0].items() if k != "areas"},
+            {**DOMAINS[0], "areas": "beds"},
+            {**DOMAINS[0], "areas": ["beds"]},
+            {**DOMAINS[0], "areas": [{**DOMAINS[0]["areas"][0], "position": "1"}]},
+            {**DOMAINS[0], "areas": [{**DOMAINS[0]["areas"][0], "position": True}]},
+            {**DOMAINS[0], "areas": [{**DOMAINS[0]["areas"][0], "label": ""}]},
+            {**DOMAINS[0], "areas": [{**DOMAINS[0]["areas"][0], "code": ""}]},
+            {**DOMAINS[0], "code": ""},
+            "ops",
+            None,
+        ],
+    )
+    def test_malformed_domains_and_areas(self, domain: Any) -> None:
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [domain]}) is None
+
     def test_an_empty_label_is_not_the_expected_shape(self) -> None:
         bad = {"sha256": DIGEST, "domains": [{**DOMAINS[1], "label": ""}]}
         assert catalog.project_taxonomy(bad) is None

@@ -100,8 +100,9 @@ _UNAVAILABLE_TAXONOMY = (
     "taxonomy_area_code"
 )
 _TAXONOMY_NOT_DEPLOYED = (
-    "catalog_unavailable: the taxonomy list is not available yet (Arcadia does not serve it); "
-    "do not guess taxonomy_area_code, leave it out"
+    "catalog_unavailable: the taxonomy list could not be found at the configured Arcadia "
+    "address (not deployed yet, or the address is wrong); do not guess taxonomy_area_code, "
+    "leave it out"
 )
 
 
@@ -232,7 +233,10 @@ def _check_rate(bot: str, now: float | None = None) -> None:
     while window and now - window[0] >= 60.0:
         window.popleft()
     if len(window) >= _rate_limit():
-        raise ToolError("rate_limited: too many catalog_get calls; wait a minute and retry")
+        raise ToolError(
+            "rate_limited: too many catalog_get, catalog_capabilities and catalog_taxonomy calls; "
+            "wait a minute and retry"
+        )
     window.append(now)
 
 
@@ -442,9 +446,10 @@ async def taxonomy() -> dict[str, Any]:
     Use it to choose ``taxonomy_area_code`` for a concept (on ``payload.concept`` or a
     concept create) in a ``catalog_candidate`` proposal. Returns ``{"sha256": str,
     "domains": [{"code", "label", "position", "areas": [{"code", "label",
-    "position"}]}]}`` in display order. Send an AREA ``code`` (not a domain code) as
-    ``taxonomy_area_code``; never invent one: a code that is not listed is refused as
-    ``unknown_taxonomy_area``. The list is small and does not change within a task,
+    "position"}]}]}`` in display order. Send an AREA ``code`` as
+    ``taxonomy_area_code``; a taxonomy DOMAIN code here is NOT the concept payload's
+    ``domain_code`` (a different list) and is never sent as an area code. Never invent
+    one: a code that is not listed is refused as ``unknown_taxonomy_area``. The list is small and does not change within a task,
     so read it once per task. If the lookup fails (``catalog_unavailable``) do not
     guess a code. Available only when the board is configured for it (otherwise
     ``catalog_get is not configured``); shares ``catalog_get``'s per-bot rate limit.
