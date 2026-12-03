@@ -3964,21 +3964,6 @@ async def start_conversation(
                 "hold_id": str(result.id) if isinstance(result, ApprovalHold) else None,
             },
         )
-        if isinstance(result, Message):
-            # Cleared inline: the real content posts as seq 2 in the SAME
-            # transaction -- apply the same terminal-type state transition
-            # post_message would apply for any other message insert.
-            new_state = resulting_conversation_state(message_type)
-            if new_state is not None:
-                conversation.state = new_state
-                _audit(
-                    session,
-                    actor_sub=actor_sub,
-                    action="conversation.close",
-                    agent_id=initiator.id,
-                    conversation_id=conversation.id,
-                    detail={"new_state": new_state, "via": message_type},
-                )
         await session.commit()
         if isinstance(result, ApprovalHold):
             await _fire_approval_notifier(
@@ -4032,17 +4017,13 @@ async def start_conversation(
     # this intentionally can't reach here (it needs the kwarg this call
     # omits), which is fine: at creation zero participants have declined
     # yet, so it would always resolve to a no-op transition regardless.
-    new_state = resulting_conversation_state(message_type)
-    if new_state is not None:
-        conversation.state = new_state
-        _audit(
-            session,
-            actor_sub=actor_sub,
-            action="conversation.close",
-            agent_id=initiator.id,
-            conversation_id=conversation.id,
-            detail={"new_state": new_state, "via": message_type},
-        )
+    await _apply_message_state_transition(
+        session,
+        conversation=conversation,
+        message_type=message_type,
+        actor_sub=actor_sub,
+        agent_id=initiator.id,
+    )
 
     # TECH-9907: every target is still `invited` here (and cannot read yet), so
     # there is no recipient to wake; this only opens the opener's own session.
@@ -5599,6 +5580,33 @@ async def _insert_message_for_hold(
     return message, next_seq
 
 
+async def _apply_message_state_transition(
+    session: AsyncSession,
+    *,
+    conversation: Conversation,
+    message_type: str,
+    actor_sub: str,
+    agent_id: uuid.UUID,
+) -> None:
+    """Close or cancel the conversation when ``message_type`` is terminal.
+
+    Shared by a direct post, a human approval and an auto-clear, so the three
+    paths cannot drift apart.
+    """
+    new_state = resulting_conversation_state(message_type)
+    if new_state is None:
+        return
+    conversation.state = new_state
+    _audit(
+        session,
+        actor_sub=actor_sub,
+        action="conversation.close",
+        agent_id=agent_id,
+        conversation_id=conversation.id,
+        detail={"new_state": new_state, "via": message_type},
+    )
+
+
 async def _divert_high_risk_message(
     session: AsyncSession,
     *,
@@ -5757,6 +5765,13 @@ async def _divert_high_risk_message(
             conversation_id=conversation.id,
             message_id=message.id,
             detail={"seq": next_seq, "message_type": message_type, "hold_id": str(hold.id)},
+        )
+        await _apply_message_state_transition(
+            session,
+            conversation=conversation,
+            message_type=message_type,
+            actor_sub=system_actor,
+            agent_id=sender_agent_id,
         )
         message.auto_approved_hold_id = hold.id  # type: ignore[attr-defined]
         return message
@@ -6637,17 +6652,13 @@ async def decide_hold(
         message_id=message.id,
         detail={"seq": next_seq, "message_type": hold.message_type, "hold_id": str(hold_id)},
     )
-    new_state = resulting_conversation_state(hold.message_type)
-    if new_state is not None:
-        conversation.state = new_state
-        _audit(
-            session,
-            actor_sub=approver_sub,
-            action="conversation.close",
-            agent_id=hold.sender_agent_id,
-            conversation_id=conversation.id,
-            detail={"new_state": new_state, "via": hold.message_type},
-        )
+    await _apply_message_state_transition(
+        session,
+        conversation=conversation,
+        message_type=hold.message_type,
+        actor_sub=approver_sub,
+        agent_id=hold.sender_agent_id,
+    )
     await session.commit()
     result = _hold_dict(hold)
     # TECH-5903 Phase B: see the invite-hold branch above for why these
@@ -11597,17 +11608,13 @@ async def post_message(
                 detail={"new_state": new_state, "via": "decline"},
             )
     elif message_type in ("confirm", "task_complete", "task_decline", "task_cancel"):
-        new_state = resulting_conversation_state(message_type)
-        if new_state is not None:
-            conversation.state = new_state
-            _audit(
-                session,
-                actor_sub=actor_sub,
-                action="conversation.close",
-                agent_id=sender_agent_id,
-                conversation_id=conversation.id,
-                detail={"new_state": new_state, "via": message_type},
-            )
+        await _apply_message_state_transition(
+            session,
+            conversation=conversation,
+            message_type=message_type,
+            actor_sub=actor_sub,
+            agent_id=sender_agent_id,
+        )
 
     # TECH-9907: record wake events in this transaction, after every gate that
     # can deny (a denial commits whatever is staged). Only active participants
