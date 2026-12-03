@@ -84,9 +84,13 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   outcomes/signals).
 - Schema version 5 adds optional fields; omit any you have no evidence for. On a concept (also
   payload.concept): taxonomy_area_code (the code of a taxonomy area) and workflow_label; value_types
-  may also use "quality" and "experience". Area codes come from Arcadia's managed taxonomy list;
-  an unknown code is refused with unknown_taxonomy_area, so do not copy the example's code unless it
-  fits your concept. On a pair's version: problem, solution_approach,
+  may also use "quality" and "experience". Choose taxonomy_area_code from the list catalog_taxonomy
+  returns (read it once per task); never invent a code, an unknown one is refused with
+  unknown_taxonomy_area, and do not copy the example's code unless it fits your
+  concept. Only an AREA code is sent, as taxonomy_area_code; a taxonomy DOMAIN code is not the
+  concept's domain_code (different lists). If catalog_taxonomy is unavailable or not configured,
+  leave taxonomy_area_code and workflow_label out, say so, and never guess. On a
+  pair's version: problem, solution_approach,
   likely_sponsor_role, next_step, impact_formula, impact_inputs [{name, value (number or
   text), unit,
   source_note}], outcomes [{outcome_type clinical | financial | patient_experience |
@@ -171,7 +175,7 @@ def _concept_example() -> dict[str, Any]:
             "slug": "remote-patient-monitoring",
             "name": "Remote patient monitoring",
             "summary": "Devices and workflows that track patients at home.",
-            "domain_code": "chronic-care",
+            "domain_code": "remote-monitoring-home-health-wearables",
             "value_types": ["cost"],
         },
         "fact_check": copy.deepcopy(_FACT_CHECK),
@@ -256,7 +260,7 @@ def _new_concept_example() -> dict[str, Any]:
                 "slug": "remote-patient-monitoring",
                 "name": "Remote patient monitoring",
                 "summary": "Devices and workflows that track patients at home.",
-                "domain_code": "chronic-care",
+                "domain_code": "remote-monitoring-home-health-wearables",
                 "value_types": ["cost"],
             },
             "version": {

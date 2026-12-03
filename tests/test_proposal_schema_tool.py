@@ -120,6 +120,10 @@ class TestTool:
         assert set(new["payload"]["concept"]) <= set(concept_def["properties"])
         assert new["payload"]["concept"]["slug"] == new["payload"]["concept_slug"]
         assert new["payload"]["schema_version"] == 3
+        # Domain codes from Arcadia migration 0064_catalog_w15_domains (not made-up ones).
+        w15 = {"remote-monitoring-home-health-wearables"}
+        assert new["payload"]["concept"]["domain_code"] in w15
+        assert create["payload"]["domain_code"] in w15
         for text in ("payload.concept", "CONCEPT_CREATION_PENDING", "first row"):
             assert text in out["guide"]
         version = out["schema"]["$defs"]["VersionIn"]
@@ -159,6 +163,7 @@ class TestTool:
         assert payload["concept"]["taxonomy_area_code"] in area_codes
         assert payload["concept"]["domain_code"] in {"revenue-cycle-management"}
         assert "unknown_taxonomy_area" in out["guide"]
+        assert "catalog_taxonomy" in out["guide"]
         version = payload["version"]
         assert {
             "problem",

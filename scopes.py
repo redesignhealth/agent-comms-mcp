@@ -231,6 +231,8 @@ TOOL_SCOPES: dict[str, str] = {
     "catalog_get": PROPOSAL_SUBMIT_SCOPE,
     # BLU-31: read-only read of Arcadia's capability rubric (same configuration as catalog_get).
     "catalog_capabilities": PROPOSAL_SUBMIT_SCOPE,
+    # BLU-116: read-only read of Arcadia's managed taxonomy (same configuration as catalog_get).
+    "catalog_taxonomy": PROPOSAL_SUBMIT_SCOPE,
     # Arcana private-brain source reads (TECH-7170): same bot-submit scope; the
     # board's own service read token does the Arcana-facing work, never the bot.
     "proposals_arcana_source_metadata": PROPOSAL_SUBMIT_SCOPE,

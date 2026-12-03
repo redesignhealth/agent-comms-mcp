@@ -31,6 +31,9 @@ concept). A ``capability_map:<concept-slug>`` key reads the concept's current ca
 
 ``catalog_capabilities`` reads ``GET {URL}/catalog/v1/capabilities`` (same token exchange):
 ``{rubric_sha256, capabilities: [{capability, sub_capability, description}]}``.
+
+``catalog_taxonomy`` reads ``GET {URL}/catalog/v1/taxonomy`` (same token exchange):
+``{sha256, domains: [{code, label, position, areas: [{code, label, position}]}]}``.
 """
 
 from __future__ import annotations
@@ -63,6 +66,7 @@ MAX_RATE_PER_MINUTE = 600
 TOKEN_PATH = "/service/v1/token"
 ROWS_PATH = "/catalog/v1/rows/"
 CAPABILITIES_PATH = "/catalog/v1/capabilities"
+TAXONOMY_PATH = "/catalog/v1/taxonomy"
 REFRESH_MARGIN = 120.0
 KEY_PREFIX = "rai_svc_"
 COOLDOWN_REJECTED = 300.0  # 401 INVALID_API_KEY: unknown or revoked; do not hammer
@@ -78,6 +82,8 @@ _SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _TARGET_RE = re.compile(rf"concept:{_SLUG}|pair:{_SLUG}:[A-Z]{{2}}|capability_map:{_SLUG}")
 _TARGET_FORMS = "concept:<slug>, pair:<concept-slug>:<MARKET> or capability_map:<concept-slug>"
 MAX_CAPABILITIES = 500
+MAX_TAXONOMY_DOMAINS = 100
+MAX_TAXONOMY_AREAS = 1000  # across all domains
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 _NOT_CONFIGURED = "catalog_get is not configured"
@@ -88,6 +94,15 @@ _UNAVAILABLE = (
 _UNAVAILABLE_RUBRIC = (
     "catalog_unavailable: the capability rubric is unavailable; try again later and do not "
     "guess capability labels"
+)
+_UNAVAILABLE_TAXONOMY = (
+    "catalog_unavailable: the taxonomy list is unavailable; try again later and do not guess "
+    "taxonomy_area_code"
+)
+_TAXONOMY_NOT_DEPLOYED = (
+    "catalog_unavailable: the taxonomy list could not be found at the configured Arcadia "
+    "address (not deployed yet, or the address is wrong); do not guess taxonomy_area_code, "
+    "leave it out"
 )
 
 
@@ -218,7 +233,10 @@ def _check_rate(bot: str, now: float | None = None) -> None:
     while window and now - window[0] >= 60.0:
         window.popleft()
     if len(window) >= _rate_limit():
-        raise ToolError("rate_limited: too many catalog_get calls; wait a minute and retry")
+        raise ToolError(
+            "rate_limited: too many catalog_get, catalog_capabilities and catalog_taxonomy calls; "
+            "wait a minute and retry"
+        )
     window.append(now)
 
 
@@ -381,3 +399,79 @@ async def capabilities() -> dict[str, Any]:
 
 async def _read(client: httpx.AsyncClient, url: str, token: str, path: str) -> httpx.Response:
     return await client.get(url + path, headers={"Authorization": f"Bearer {token}"})
+
+
+def _taxonomy_entry(item: Any) -> dict[str, Any] | None:
+    """One ``{code, label, position}`` (non-empty strings, integer position), or ``None``."""
+    if not isinstance(item, dict):
+        return None
+    code, label, position = item.get("code"), item.get("label"), item.get("position")
+    if not (isinstance(code, str) and code and isinstance(label, str) and label):
+        return None
+    if isinstance(position, bool) or not isinstance(position, int):
+        return None
+    return {"code": code, "label": label, "position": position}
+
+
+def project_taxonomy(data: Any) -> dict[str, Any] | None:
+    """Only ``sha256`` and ``domains`` ({code, label, position, areas: [{code, label,
+    position}]}) from Arcadia's reply, checked; ``None`` if it is not that shape."""
+    if not isinstance(data, dict):
+        return None
+    digest, domains = data.get("sha256"), data.get("domains")
+    if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
+        return None
+    if not isinstance(domains, list) or len(domains) > MAX_TAXONOMY_DOMAINS:
+        return None
+    out: list[dict[str, Any]] = []
+    total = 0
+    for item in domains:
+        domain = _taxonomy_entry(item)
+        areas = item.get("areas") if isinstance(item, dict) else None
+        if domain is None or not isinstance(areas, list):
+            return None
+        total += len(areas)
+        if total > MAX_TAXONOMY_AREAS:
+            return None
+        shaped_areas = [_taxonomy_entry(area) for area in areas]
+        if any(area is None for area in shaped_areas):
+            return None
+        out.append({**domain, "areas": shaped_areas})
+    return {"sha256": digest, "domains": out}
+
+
+@catalog_server.tool
+async def taxonomy() -> dict[str, Any]:
+    """Read-only: Arcadia's managed taxonomy, the domains and the areas under each.
+    Use it to choose ``taxonomy_area_code`` for a concept (on ``payload.concept`` or a
+    concept create) in a ``catalog_candidate`` proposal. Returns ``{"sha256": str,
+    "domains": [{"code", "label", "position", "areas": [{"code", "label",
+    "position"}]}]}`` in display order. Send an AREA ``code`` as
+    ``taxonomy_area_code``; a taxonomy DOMAIN code here is NOT the concept payload's
+    ``domain_code`` (a different list) and is never sent as an area code. Never invent
+    one: a code that is not listed is refused as ``unknown_taxonomy_area``. The list is
+    small and does not change within a task, so read it once per task. If the lookup fails
+    (``catalog_unavailable``) do not guess a code. Available only when the board is
+    configured for it (otherwise ``catalog_get is not configured``); shares
+    ``catalog_get``'s per-bot rate limit.
+    """
+    bot = _require_bot_sub()
+    config = _config()
+    if config is None:
+        raise ToolError(_NOT_CONFIGURED)
+    _check_rate(bot)
+    resp = await _fetch(config, TAXONOMY_PATH, "catalog_taxonomy", _UNAVAILABLE_TAXONOMY)
+    if resp.status_code == 404:  # the route is not deployed in this Arcadia yet
+        logger.warning("catalog_taxonomy: Arcadia answered HTTP 404 (route not deployed)")
+        raise ToolError(_TAXONOMY_NOT_DEPLOYED)
+    if resp.status_code != 200 or len(resp.content) > MAX_CONTENT_BYTES:
+        logger.warning("catalog_taxonomy: Arcadia answered HTTP %s", resp.status_code)
+        raise ToolError(_UNAVAILABLE_TAXONOMY)
+    try:
+        shaped = project_taxonomy(resp.json())
+    except ValueError:
+        shaped = None
+    if shaped is None:
+        logger.warning("catalog_taxonomy: Arcadia's reply was not the expected shape")
+        raise ToolError(_UNAVAILABLE_TAXONOMY)
+    return shaped
