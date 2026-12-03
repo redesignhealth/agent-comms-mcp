@@ -449,8 +449,8 @@ async def taxonomy() -> dict[str, Any]:
     "position"}]}]}`` in display order. Send an AREA ``code`` as
     ``taxonomy_area_code``; a taxonomy DOMAIN code here is NOT the concept payload's
     ``domain_code`` (a different list) and is never sent as an area code. Never invent
-    one: a code that is not listed is refused as ``unknown_taxonomy_area``. The list is small and does not change within a task,
-    so read it once per task. If the lookup fails (``catalog_unavailable``) do not
+    one: a code that is not listed is refused as ``unknown_taxonomy_area``. The list is
+    small and does not change within a task, so read it once per task. If the lookup fails (``catalog_unavailable``) do not
     guess a code. Available only when the board is configured for it (otherwise
     ``catalog_get is not configured``); shares ``catalog_get``'s per-bot rate limit.
     """
