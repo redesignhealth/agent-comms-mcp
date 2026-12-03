@@ -303,7 +303,9 @@ async def test_invite_auto_approve_audit_names_rule(session: AsyncSession) -> No
         target_agent_id=new_agent.id,
         ownership_client=client,
         active_checker=plugins.AlwaysActiveChecker(),
-        auto_approver=_ClearWith({"rule": "internal_invite"}),
+        auto_approver=_ClearWith({"rule": "internal_invite", "other": 1}),
         notifier=plugins.LogOnlyNotifier(),
     )
-    assert (await _auto_approve_detail(session, conversation))["rule"] == "internal_invite"
+    detail = await _auto_approve_detail(session, conversation)
+    assert detail["rule"] == "internal_invite"
+    assert set(detail) == {"hold_id", "rule"}

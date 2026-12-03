@@ -1692,7 +1692,7 @@ A hold that answers the conversation creator's own delivered `task_assign` carri
 states this fact; it never clears on it. Conditions (`service._task_reply_fact`):
 the sender is not shared; the scorer produced the hold (no `review_reason`); the
 type is `note`, `task_report`, `task_complete`, `task_decline` or
-`needs_clarification`; the assigner is the only other participant, active and the
+`needs_clarification`; the assigner is the only other active or invited participant, active and the
 conversation creator; its newest delivered `task_assign` is at most 7 days old;
 `about_seq` (if given) exists; the sender has no pending, unexpired message hold
 in the conversation. The `approval.hold` audit detail gains `task_reply_assign_seq`.
