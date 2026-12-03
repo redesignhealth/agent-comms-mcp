@@ -1685,6 +1685,28 @@ conversation creation outright, same as before this PR.
 member-only (non-owner). These map directly to `participants.role` and are checked
 before the state-machine transition.
 
+#### `HoldContext.task_reply` and the clearing rule (TECH-10817)
+
+A hold that answers the conversation creator's own delivered `task_assign` carries
+`HoldContext.task_reply` (assigner agent id, `task_assign` seq). The board only
+states this fact; it never clears on it. Conditions (`service._task_reply_fact`):
+the sender is not shared; the scorer produced the hold (no `review_reason`); the
+type is `note`, `task_report`, `task_complete`, `task_decline` or
+`needs_clarification`; the assigner is the only other participant, active and the
+conversation creator; its newest delivered `task_assign` is at most 7 days old;
+`about_seq` (if given) exists; the sender has no pending, unexpired message hold
+in the conversation. The `approval.hold` audit detail gains `task_reply_assign_seq`.
+`approval.auto_approve` detail names the clearing `rule` when the auto-approver
+supplies one.
+
+Known gap: the board cannot tell that the assigner sent the task to the right
+personal agent. A mis-routed `task_assign` lets that agent's reply reach the
+approver with the fact set; the approver's own screens bound the gap.
+
+Change both: `agent-comms-approvals` `RHAutoApprover._task_reply_to_site_rule` reads
+this field with `getattr(ctx, "task_reply", None)`; a rename here silently makes
+those replies hold again.
+
 ### The proposal submission pipeline (`POST /proposals`, `GET /proposals/pending`, `GET /proposals/history`, `GET /proposals/{id}`, `POST /proposals/{id}/withdraw`, `POST /proposals/{id}/decide`) [TECH-5872/TECH-5875/TECH-5877/TECH-5873/TECH-6018/TECH-6030]
 
 A sibling pipeline to the approval-holds one above, generalized to

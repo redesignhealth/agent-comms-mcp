@@ -648,7 +648,7 @@ aggregation read-path any company approval UI (e.g. RH's Slack + list view) cons
 |---|---|---|
 | `approval.hold` | sender agent's sub | hold created (detail: `hold_id`, `risk_reason`, `risk_scorer`, `message_type`) |
 | `approval.escalate` | sender agent's sub | auto stage declined to clear → `pending_human` (detail: `auto_approver`) |
-| `approval.auto_approve` | `system:auto_approver/<name>` | auto stage cleared (paired with `message.post`) |
+| `approval.auto_approve` | `system:auto_approver/<name>` | auto stage cleared (paired with `message.post`; detail: `hold_id`, plus `rule` when the auto-approver's decision detail names one as a string) |
 | `approval.approve` / `approval.reject` | human approver's verified sub | human decision (detail: `hold_id`, `has_reason`; approve pairs with `message.post`) |
 | `approval.expire` | whoever's touch triggered lazy expiry | pending hold past TTL (decide, get_hold_status, or list touch) |
 | `approval.notify_failed` | sender agent's sub (the request whose post-commit hook failed) | notifier raised (detail: notifier name, error type) |
