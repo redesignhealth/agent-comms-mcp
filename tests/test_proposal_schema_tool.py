@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import jsonschema
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
@@ -21,7 +22,8 @@ from tests.test_proposal_tools import _ENV_PATCH, _OIDC_PATCH, _import_main
 _BOT = "catalog-agent"
 # Same vector as agent-comms-approvals' tests: the canonical-JSON hash Arcadia's
 # schema endpoint reports for this schema (not the raw file hash).
-CANONICAL_VECTOR = "265a8c93240d97024bcc2483ecf5557e45962b136eb227af93aee06fbaea5c93"
+CANONICAL_VECTOR = "146c74326aeb2fb9b911efd7edd582fbd02a870b8b8b5106527a66737f18c357"
+CANONICAL_V4 = "265a8c93240d97024bcc2483ecf5557e45962b136eb227af93aee06fbaea5c93"
 CANONICAL_V3 = "23f4eca43c9ae555b490787bf2d84511788f3e2595bb0623cc17a2d28169af81"
 CANONICAL_V2 = "5029b9f3e1ca690dee61a36d9a0063564326aeaaeb82bc7aa7f33d46b61e028d"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +76,7 @@ class TestTool:
             "examples",
         }
         assert out["kind"] == "catalog_candidate"
-        assert out["schema_version"] == 4 == out["schema"]["x-schema-version"]
+        assert out["schema_version"] == 5 == out["schema"]["x-schema-version"]
         assert out["schema_sha256"] == CANONICAL_VECTOR
         assert out["schema_sha256"] == proposal_schemas.canonical_sha256(out["schema"])
         assert {
@@ -87,6 +89,7 @@ class TestTool:
             "create",
             "upsert",
             "create_pair_with_concept",
+            "create_pair_with_brief_v5",
             "delete",
             "upsert_capability_map",
         }
@@ -132,7 +135,7 @@ class TestTool:
         assert set(cap_map["required"]) <= set(example["payload"])
         assert set(example["payload"]) <= set(cap_map["properties"])
         assert (
-            example["payload"]["schema_version"] == cap_map["properties"]["schema_version"]["const"]
+            example["payload"]["schema_version"] in cap_map["properties"]["schema_version"]["enum"]
         )
         item = out["schema"]["$defs"]["CapabilityMapItemIn"]
         for entry in example["payload"]["items"]:
@@ -140,6 +143,47 @@ class TestTool:
             assert set(item["required"]) <= set(entry)
         for text in ("capability_map:<concept-slug>", "catalog_capabilities", "UNKNOWN_CAPABILITY"):
             assert text in out["guide"]
+
+    async def test_brief_example_uses_the_version_5_fields_and_validates(self, main: Any) -> None:
+        out = await _call(main, "catalog_candidate")
+        payload = out["examples"]["create_pair_with_brief_v5"]["payload"]
+        defs = out["schema"]["$defs"]
+        assert payload["schema_version"] == 5
+        assert {"research_skill_version"} <= set(payload)
+        assert {"taxonomy_area_code", "workflow_label"} <= set(payload["concept"])
+        version = payload["version"]
+        assert {
+            "problem",
+            "solution_approach",
+            "likely_sponsor_role",
+            "next_step",
+            "impact_formula",
+            "impact_inputs",
+            "outcomes",
+            "data_and_systems_needed",
+            "signals",
+        } <= set(version)
+        assert version["citations"][0]["supports"] == [{"target_type": "outcome", "index": 0}]
+        assert len(version["outcomes"]) > 0
+        jsonschema.validate(payload, {**out["schema"], "$ref": "#/$defs/ConceptMarketPayload"})
+        for name in ("OutcomeIn", "SignalIn", "DataSystemIn", "ImpactInputIn"):
+            assert name in defs
+        for text in ("taxonomy_area_code", "outcome", "schema_version 2, 3 or 4"):
+            assert text in out["guide"]
+
+    @pytest.mark.parametrize(
+        "name", ["create", "upsert", "create_pair_with_concept", "upsert_capability_map"]
+    )
+    async def test_older_examples_still_validate(self, main: Any, name: str) -> None:
+        out = await _call(main, "catalog_candidate")
+        action = out["examples"][name]
+        target = action["target_id"].split(":")[0]
+        definition = {
+            "concept": "ConceptPayload",
+            "pair": "ConceptMarketPayload",
+            "capability_map": "CapabilityMapPayload",
+        }[target]
+        jsonschema.validate(action["payload"], {**out["schema"], "$ref": f"#/$defs/{definition}"})
 
     @pytest.mark.parametrize("kind", ["gmail_send", "nope", "Catalog_Candidate"])
     async def test_unknown_kind_lists_the_kinds_with_a_schema(self, main: Any, kind: str) -> None:
@@ -197,7 +241,11 @@ class TestSchemaCopy:
         ours = json.loads((_ROOT / "providers" / proposal_schemas.PIN_RESOURCE).read_text())
         assert pin == ours
 
-    def test_pin_is_v4_and_keeps_v2_and_v3_compatible(self) -> None:
+    def test_pin_is_v5_and_keeps_v2_to_v4_compatible(self) -> None:
         pin = json.loads((_ROOT / "providers" / proposal_schemas.PIN_RESOURCE).read_text())
-        assert (pin["schema_version"], pin["vocabulary_version"]) == (4, 3)
-        assert pin["compatible_arcadia_sha256"] == {"2": CANONICAL_V2, "3": CANONICAL_V3}
+        assert (pin["schema_version"], pin["vocabulary_version"]) == (5, 4)
+        assert pin["compatible_arcadia_sha256"] == {
+            "2": CANONICAL_V2,
+            "3": CANONICAL_V3,
+            "4": CANONICAL_V4,
+        }

@@ -2,7 +2,7 @@
 
 ``proposals_schema(kind)`` returns this. Two kinds have a schema, each with a short guide:
 
-* ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 4). The
+* ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 5). The
   file is byte-identical to the copy the approvals service validates against and forwards with;
   ``catalog_candidate_payload.schema.pin.json`` beside it records Arcadia's commit and the
   file's sha256, and the tests pin both, so the two repos can only drift on purpose (the
@@ -68,7 +68,8 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
 - New concept with its first row: a brand-new idea is ONE proposal, a create of
   "pair:<slug>:<MARKET>" whose payload also carries "concept", an object with the fields of a
   concept create (slug, name, summary, domain_code, value_types). concept.slug must equal
-  concept_slug, the payload must say schema_version 3 or 4, and one approval creates the concept and
+  concept_slug, the payload must say schema_version 3, 4 or 5, and one approval creates the concept
+  and
   the row's first version. Rules: send "concept" only on a create and only when the concept does
   not exist (the concept exists -> never send it; otherwise Arcadia refuses with CONCEPT_EXISTS
   or, on an upsert, CONCEPT_NOT_ALLOWED); only one open candidate may create a given concept, so a
@@ -79,12 +80,29 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   https:// with a host and no spaces; a "works" version has exactly one assessment per kind (impact,
   technical, uptake) plus research_depth and sources_as_of; value_low is not above value_high;
   no repeated assessment kind, assessment flag or fact-check round; citation "supports" entries
-  name a real assessment kind or an in-range index into related_companies/replaces.
-- Capability map (schema version 4): a concept's mapping to the capability rubric is a
+  name a real assessment kind or an in-range index into related_companies/replaces (version 5: also
+  outcomes/signals).
+- Schema version 5 adds optional fields; omit any you have no evidence for. On a concept (also
+  payload.concept): taxonomy_area_code (the code of a taxonomy area) and workflow_label; value_types
+  may also use "quality" and "experience". On a pair's version: problem, solution_approach,
+  likely_sponsor_role, next_step, impact_formula, impact_inputs [{name, value (number or
+  text), unit,
+  source_note}], outcomes [{outcome_type clinical | financial | patient_experience |
+  staff_experience | operational, summary}], data_and_systems_needed [{kind data | system, name,
+  note}] and signals [{kind portfolio_traction | market | regulatory | other, summary}]; an
+  assessment may carry grid_version, grid_row and evidence_tier; a related company category and
+  disclosure_label. Any payload may carry research_skill_version. A citation may support an outcome
+  or a signal: {"target_type": "outcome" | "signal", "index": <0-based index into that
+  list>}. Arcadia
+  refuses every version 5 field on a payload that says schema_version 2, 3 or 4, so a payload that
+  uses one must say 5. Say 5 only when your skill says Arcadia is serving version 5; the board
+  accepts it before Arcadia does, and Arcadia would refuse it.
+- Capability map (since schema version 4): a concept's mapping to the capability rubric is a
   catalog_candidate with target_id "capability_map:<concept-slug>" and action_type "upsert" only
   (no create, no delete). Call catalog_capabilities first: it returns {rubric_sha256, capabilities:
   [{capability, sub_capability, description}]}. The payload is the schema's CapabilityMapPayload:
-  {schema_version 4, concept_slug (the <concept-slug> part of target_id), rubric_sha256 (exactly as
+  {schema_version 4 or 5, concept_slug (the <concept-slug> part of target_id), rubric_sha256
+  (exactly as
   catalog_capabilities gave it), items}, 1 to 8 items, each {capability, sub_capability (labels
   exactly as listed), relation "addresses" | "requires", weight 1-3, min_level 2 or 3 (required for
   "requires", never for "addresses"), rationale (at most 400 characters)}; no item repeats a
@@ -93,9 +111,9 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   upsert without it, BASE_VERSION_REQUIRED). Arcadia may refuse with CONCEPT_NOT_FOUND,
   UNKNOWN_CAPABILITY or RUBRIC_MISMATCH. fact_check is required as for any create or upsert.
 - No unknown fields anywhere. Do not include health-system material; it is refused.
-- schema_version in a payload: a capability map must say 4. Concept, pair and delete payloads may
-  say 2, 3 or 4 (an embedded concept needs 3 or 4); it defaults to the schema's version when
-  omitted.
+- schema_version in a payload: a capability map must say 4 or 5. Concept, pair and delete payloads
+  may say 2, 3, 4 or 5 (an embedded concept needs 3, 4 or 5); it defaults to the schema's version
+  when omitted.
 """
 
 
@@ -251,6 +269,74 @@ def _new_concept_example() -> dict[str, Any]:
     }
 
 
+def _brief_example() -> dict[str, Any]:
+    """A version 5 create of a new concept and its first row, with the generic brief fields."""
+    return {
+        "target_id": "pair:prior-authorization-automation:US",
+        "action_type": "create",
+        "payload": {
+            "schema_version": 5,
+            "research_skill_version": "0.3.1",
+            "concept_slug": "prior-authorization-automation",
+            "market_code": "US",
+            "concept": {
+                "slug": "prior-authorization-automation",
+                "name": "Prior authorization automation",
+                "summary": "Checks payer rules and assembles the request before staff touch it.",
+                "domain_code": "revenue-cycle",
+                "value_types": ["cost", "quality"],
+                "taxonomy_area_code": "revenue-cycle-access",
+                "workflow_label": "Prior authorization",
+            },
+            "version": {
+                "viability": "not_viable",
+                "works_score": 55,
+                "confidence_score": 50,
+                "build_scope": "n_a",
+                "deciding_feature": "Payer rules change faster than a vendor can track them.",
+                "problem": "Staff spend hours per order on payer portals and delays hold up care.",
+                "solution_approach": "Read the order, check the payer rule, prepare the request.",
+                "likely_sponsor_role": "VP Revenue Cycle",
+                "next_step": "Interview two revenue cycle leaders about denial rates.",
+                "impact_formula": "orders per month x hours saved per order x loaded hourly cost",
+                "impact_inputs": [
+                    {"name": "orders per month", "value": 4000, "unit": "orders"},
+                    {
+                        "name": "hours saved per order",
+                        "value": 0.5,
+                        "unit": "hours",
+                        "source_note": "Assumption; confirm in interviews.",
+                    },
+                ],
+                "outcomes": [
+                    {"outcome_type": "financial", "summary": "Fewer denied or delayed claims."},
+                    {"outcome_type": "staff_experience", "summary": "Less time on payer portals."},
+                ],
+                "data_and_systems_needed": [
+                    {"kind": "system", "name": "EHR", "note": "Orders and clinical notes."},
+                    {"kind": "data", "name": "Payer rule sets"},
+                ],
+                "signals": [
+                    {
+                        "kind": "portfolio_traction",
+                        "summary": "Two portfolio companies sell into this workflow.",
+                    }
+                ],
+                "citations": [
+                    {
+                        "title": "Hospital finance survey",
+                        "year": 2025,
+                        "url": "https://example.org/survey",
+                        "source_type": "survey",
+                        "supports": [{"target_type": "outcome", "index": 0}],
+                    }
+                ],
+            },
+        },
+        "fact_check": copy.deepcopy(_FACT_CHECK),
+    }
+
+
 def _capability_map_example() -> dict[str, Any]:
     return {
         "target_id": "capability_map:remote-patient-monitoring",
@@ -395,6 +481,7 @@ def catalog_candidate_schema() -> dict[str, Any]:
             "create": _concept_example(),
             "upsert": _pair_example(),
             "create_pair_with_concept": _new_concept_example(),
+            "create_pair_with_brief_v5": _brief_example(),
             "delete": _delete_example(),
             "upsert_capability_map": _capability_map_example(),
         },
