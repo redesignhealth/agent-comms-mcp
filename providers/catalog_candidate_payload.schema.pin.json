@@ -1,13 +1,14 @@
 {
   "repo": "redesignhealth/arcadia",
   "path": "apps/api/src/arcadia_api/schemas/catalog_candidate_payload.schema.json",
-  "commit": "b4d8ddb8f96598e52eb73ed83f39c7fc84b0486e",
-  "blob_sha": "f57a1ac5fef77800d3e7db4a195b6df7d2cf16dc",
-  "sha256": "42904ac35dc61c468d2552524fd52390529348cbcfe5b65715f370a26591b05f",
-  "schema_version": 4,
-  "vocabulary_version": 3,
+  "commit": "771fd3324be02fd4516a41b04aae3b79b46a4d62",
+  "blob_sha": "70ee35183d1545d0cfedb123eb3ab9710f065ac4",
+  "sha256": "0720aa4ffd7c535f866c3f3a89e5d86845e7741a977fc36aacda82d74bc5aef9",
+  "schema_version": 5,
+  "vocabulary_version": 4,
   "compatible_arcadia_sha256": {
     "2": "5029b9f3e1ca690dee61a36d9a0063564326aeaaeb82bc7aa7f33d46b61e028d",
-    "3": "23f4eca43c9ae555b490787bf2d84511788f3e2595bb0623cc17a2d28169af81"
+    "3": "23f4eca43c9ae555b490787bf2d84511788f3e2595bb0623cc17a2d28169af81",
+    "4": "265a8c93240d97024bcc2483ecf5557e45962b136eb227af93aee06fbaea5c93"
   }
 }

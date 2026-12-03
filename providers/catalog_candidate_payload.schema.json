@@ -17,12 +17,54 @@
         "confidence": {
           "$ref": "#/$defs/Confidence"
         },
+        "evidence_tier": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence Tier"
+        },
         "flags": {
           "items": {
             "$ref": "#/$defs/AssessmentFlag"
           },
           "title": "Flags",
           "type": "array"
+        },
+        "grid_row": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid Row"
+        },
+        "grid_version": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid Version"
         },
         "kind": {
           "$ref": "#/$defs/AssessmentKind"
@@ -194,14 +236,31 @@
           "title": "Items",
           "type": "array"
         },
+        "research_skill_version": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Research Skill Version"
+        },
         "rubric_sha256": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Rubric Sha256",
           "type": "string"
         },
         "schema_version": {
-          "const": 4,
-          "default": 4,
+          "default": 5,
+          "enum": [
+            4,
+            5
+          ],
           "title": "Schema Version",
           "type": "integer"
         }
@@ -306,7 +365,7 @@
     },
     "CitationTarget": {
       "additionalProperties": false,
-      "description": "What a citation supports. `assessment`: give `assessment_kind`. `related_company` or `replaces`: give the\n0-based `index` into that list. `market_fit`: the version itself, give neither.",
+      "description": "What a citation supports. `assessment`: give `assessment_kind`. `related_company`, `replaces`, `outcome` or\n`signal`: give the 0-based `index` into that list. `market_fit`: the version itself, give neither.",
       "properties": {
         "assessment_kind": {
           "anyOf": [
@@ -347,7 +406,9 @@
         "assessment",
         "related_company",
         "replaces",
-        "market_fit"
+        "market_fit",
+        "outcome",
+        "signal"
       ],
       "title": "CitationTargetType",
       "type": "string"
@@ -376,12 +437,40 @@
           "title": "Summary",
           "type": "string"
         },
+        "taxonomy_area_code": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taxonomy Area Code"
+        },
         "value_types": {
           "items": {
             "$ref": "#/$defs/ValueType"
           },
           "title": "Value Types",
           "type": "array"
+        },
+        "workflow_label": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Label"
         }
       },
       "required": [
@@ -417,12 +506,27 @@
           "title": "Market Code",
           "type": "string"
         },
+        "research_skill_version": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Research Skill Version"
+        },
         "schema_version": {
-          "default": 4,
+          "default": 5,
           "enum": [
             2,
             3,
-            4
+            4,
+            5
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -452,12 +556,27 @@
           "title": "Name",
           "type": "string"
         },
+        "research_skill_version": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Research Skill Version"
+        },
         "schema_version": {
-          "default": 4,
+          "default": 5,
           "enum": [
             2,
             3,
-            4
+            4,
+            5
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -472,12 +591,40 @@
           "title": "Summary",
           "type": "string"
         },
+        "taxonomy_area_code": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taxonomy Area Code"
+        },
         "value_types": {
           "items": {
             "$ref": "#/$defs/ValueType"
           },
           "title": "Value Types",
           "type": "array"
+        },
+        "workflow_label": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Label"
         }
       },
       "required": [
@@ -497,6 +644,49 @@
       "title": "Confidence",
       "type": "string"
     },
+    "DataSystemIn": {
+      "additionalProperties": false,
+      "description": "A data set or a system the workflow needs, with a note.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DataSystemKind"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "title": "DataSystemIn",
+      "type": "object"
+    },
+    "DataSystemKind": {
+      "enum": [
+        "data",
+        "system"
+      ],
+      "title": "DataSystemKind",
+      "type": "string"
+    },
     "DeletePayload": {
       "additionalProperties": false,
       "description": "A delete names its target (`concept:<slug>` or `pair:<slug>:<market>`) and says why.",
@@ -507,11 +697,12 @@
           "type": "string"
         },
         "schema_version": {
-          "default": 4,
+          "default": 5,
           "enum": [
             2,
             3,
-            4
+            4,
+            5
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -596,6 +787,63 @@
       "title": "GapIn",
       "type": "object"
     },
+    "ImpactInputIn": {
+      "additionalProperties": false,
+      "description": "One input of the illustrative impact formula: its name, a number, the unit of the number and where it comes from.",
+      "properties": {
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "source_note": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Note"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "title": "ImpactInputIn",
+      "type": "object"
+    },
     "InconsistencyIn": {
       "additionalProperties": false,
       "properties": {
@@ -615,6 +863,38 @@
       "title": "InconsistencyIn",
       "type": "object"
     },
+    "OutcomeIn": {
+      "additionalProperties": false,
+      "description": "An outcome the workflow changes, by type, in one summary. A citation may support it.",
+      "properties": {
+        "outcome_type": {
+          "$ref": "#/$defs/OutcomeType"
+        },
+        "summary": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome_type",
+        "summary"
+      ],
+      "title": "OutcomeIn",
+      "type": "object"
+    },
+    "OutcomeType": {
+      "enum": [
+        "clinical",
+        "financial",
+        "patient_experience",
+        "staff_experience",
+        "operational"
+      ],
+      "title": "OutcomeType",
+      "type": "string"
+    },
     "Rating": {
       "enum": [
         "green",
@@ -627,8 +907,22 @@
     },
     "RelatedCompanyIn": {
       "additionalProperties": false,
-      "description": "A company related to the concept: its name, an optional http(s) link, the role it plays in the\nspace (free text, such as \"Incumbent\" or \"Partner candidate\") and an optional description.",
+      "description": "A company related to the concept: its name, an optional http(s) link, the role it plays in the\nspace (free text, such as \"Incumbent\" or \"Partner candidate\") and an optional description. Version 5 adds\nan optional `category` and `disclosure_label` (the key-player columns of the brief); their allowed values are not\nagreed yet, so both are free text.",
       "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
         "company": {
           "minLength": 1,
           "title": "Company",
@@ -645,6 +939,20 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "disclosure_label": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Disclosure Label"
         },
         "role_in_space": {
           "minLength": 1,
@@ -794,6 +1102,37 @@
       "title": "Severity",
       "type": "string"
     },
+    "SignalIn": {
+      "additionalProperties": false,
+      "description": "A signal that the opportunity is live: portfolio traction, market, regulatory or other. A citation may support it.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SignalKind"
+        },
+        "summary": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "summary"
+      ],
+      "title": "SignalIn",
+      "type": "object"
+    },
+    "SignalKind": {
+      "enum": [
+        "portfolio_traction",
+        "market",
+        "regulatory",
+        "other"
+      ],
+      "title": "SignalKind",
+      "type": "string"
+    },
     "SourceType": {
       "enum": [
         "survey",
@@ -816,10 +1155,13 @@
       "type": "string"
     },
     "ValueType": {
+      "description": "What a concept (workflow) is worth: the order in a concept's list is meaningful, the first is the\nprimary impact type and the second the secondary one. `quality` and `experience` arrived with payload\nversion 5; a payload of an earlier version may not use them.",
       "enum": [
         "revenue",
         "cost",
-        "capacity"
+        "capacity",
+        "quality",
+        "experience"
       ],
       "title": "ValueType",
       "type": "string"
@@ -851,6 +1193,13 @@
           "title": "Confidence Score",
           "type": "integer"
         },
+        "data_and_systems_needed": {
+          "items": {
+            "$ref": "#/$defs/DataSystemIn"
+          },
+          "title": "Data And Systems Needed",
+          "type": "array"
+        },
         "deciding_feature": {
           "minLength": 1,
           "title": "Deciding Feature",
@@ -870,12 +1219,82 @@
           "title": "Gaps",
           "type": "array"
         },
+        "impact_formula": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impact Formula"
+        },
+        "impact_inputs": {
+          "items": {
+            "$ref": "#/$defs/ImpactInputIn"
+          },
+          "title": "Impact Inputs",
+          "type": "array"
+        },
         "inconsistencies": {
           "items": {
             "$ref": "#/$defs/InconsistencyIn"
           },
           "title": "Inconsistencies",
           "type": "array"
+        },
+        "likely_sponsor_role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Likely Sponsor Role"
+        },
+        "next_step": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Step"
+        },
+        "outcomes": {
+          "items": {
+            "$ref": "#/$defs/OutcomeIn"
+          },
+          "title": "Outcomes",
+          "type": "array"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Problem"
         },
         "related_companies": {
           "items": {
@@ -916,6 +1335,27 @@
           },
           "title": "Scoping Questions",
           "type": "array"
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/SignalIn"
+          },
+          "title": "Signals",
+          "type": "array"
+        },
+        "solution_approach": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Solution Approach"
         },
         "sources_as_of": {
           "anyOf": [
@@ -987,7 +1427,7 @@
     }
   ],
   "title": "Arcadia opportunity catalog candidate payload",
-  "x-schema-version": 4,
+  "x-schema-version": 5,
   "x-vocabularies": {
     "assessment_flag": [
       "vendor_sourced",
@@ -1030,12 +1470,25 @@
       "assessment",
       "related_company",
       "replaces",
-      "market_fit"
+      "market_fit",
+      "outcome",
+      "signal"
     ],
     "confidence": [
       "low",
       "medium",
       "high"
+    ],
+    "data_system_kind": [
+      "data",
+      "system"
+    ],
+    "outcome_type": [
+      "clinical",
+      "financial",
+      "patient_experience",
+      "staff_experience",
+      "operational"
     ],
     "rating": [
       "green",
@@ -1074,6 +1527,12 @@
       "medium",
       "high"
     ],
+    "signal_kind": [
+      "portfolio_traction",
+      "market",
+      "regulatory",
+      "other"
+    ],
     "source_type": [
       "survey",
       "government",
@@ -1090,13 +1549,15 @@
     "value_type": [
       "revenue",
       "cost",
-      "capacity"
+      "capacity",
+      "quality",
+      "experience"
     ],
-    "version": 3,
+    "version": 4,
     "viability": [
       "works",
       "not_viable"
     ]
   },
-  "x-vocabulary-version": 3
+  "x-vocabulary-version": 4
 }
