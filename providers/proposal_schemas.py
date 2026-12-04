@@ -87,8 +87,10 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   may also use "quality" and "experience". Choose taxonomy_area_code from the list catalog_taxonomy
   returns (read it once per task); never invent a code, an unknown one is refused with
   unknown_taxonomy_area, and do not copy the example's code unless it fits your
-  concept. Only an AREA code is sent, as taxonomy_area_code; a taxonomy DOMAIN code is not the
-  concept's domain_code (different lists). If catalog_taxonomy is unavailable or not configured,
+  concept. The list has three levels: domain, functional area, area. Only an AREA code is sent,
+  as taxonomy_area_code; domain and functional-area codes are for orientation only, and a
+  taxonomy DOMAIN code is not the concept's domain_code (different lists). Use each area's
+  definition to choose the one that fits. If catalog_taxonomy is unavailable or not configured,
   leave taxonomy_area_code and workflow_label out, say so, and never guess. On a
   pair's version: problem, solution_approach,
   likely_sponsor_role, next_step, impact_formula, impact_inputs [{name, value (number or

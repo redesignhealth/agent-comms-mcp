@@ -30,6 +30,29 @@ DOMAINS = [
 ]
 GOOD = {"sha256": DIGEST, "domains": DOMAINS}
 
+AREA3 = {"code": "prior-authorization", "label": "Prior authorization", "position": 1}
+TREE = [
+    {
+        "code": "ops",
+        "label": "Operations",
+        "position": 1,
+        "functional_areas": [
+            {
+                "code": "access",
+                "label": "Patient access",
+                "position": 1,
+                "areas": [
+                    {**AREA3, "definition": "Getting approval before care."},
+                    {"code": "intake", "label": "Intake", "position": 2, "definition": None},
+                ],
+            },
+            {"code": "empty", "label": "Empty", "position": 2, "areas": []},
+        ],
+    },
+    {"code": "enabling", "label": "Enabling", "position": 2, "functional_areas": []},
+]
+GOOD3 = {"sha256": DIGEST, "domains": TREE}
+
 
 @pytest.fixture
 def main() -> Any:
@@ -67,6 +90,16 @@ class TestTaxonomy:
         read = arcadia.requests[-1]
         assert str(read.url) == f"{URL}/catalog/v1/taxonomy"
         assert read.headers["authorization"] == "Bearer svc-1"
+
+    async def test_three_levels_are_returned_with_definitions(self, main: Any) -> None:
+        arcadia = Arcadia(row=lambda r: httpx.Response(200, json=GOOD3))
+        assert await _taxonomy(main, arcadia) == GOOD3
+
+    async def test_description_explains_the_three_levels(self, main: Any) -> None:
+        tools = {t.name: t for t in await main.mcp.list_tools()}
+        description = tools["catalog_taxonomy"].description or ""
+        assert "functional_areas" in description and "definition" in description
+        assert "orientation only" in description
 
     async def test_extra_fields_are_dropped(self, main: Any) -> None:
         def row(request: httpx.Request) -> httpx.Response:
@@ -181,3 +214,111 @@ class TestProjectTaxonomy:
         area = DOMAINS[0]["areas"][0]
         domain = {**DOMAINS[0], "areas": [area] * (catalog.MAX_TAXONOMY_AREAS // 2 + 1)}
         assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [domain, domain]}) is None
+
+
+class TestProjectTaxonomyThreeLevels:
+    def test_old_shape_is_returned_exactly_as_before(self) -> None:
+        assert catalog.project_taxonomy(GOOD) == GOOD
+
+    def test_new_shape_is_returned_with_definitions(self) -> None:
+        assert catalog.project_taxonomy(GOOD3) == GOOD3
+
+    def test_extra_fields_dropped_at_every_level(self) -> None:
+        domain = {**TREE[0], "x": 1}
+        domain["functional_areas"] = [
+            {
+                **TREE[0]["functional_areas"][0],
+                "x": 1,
+                "areas": [{**TREE[0]["functional_areas"][0]["areas"][0], "x": 1}],
+            }
+        ]
+        out = catalog.project_taxonomy({"sha256": DIGEST, "domains": [domain], "y": 1})
+        assert out is not None
+        shaped = out["domains"][0]["functional_areas"][0]
+        assert set(out["domains"][0]) == {"code", "label", "position", "functional_areas"}
+        assert set(shaped) == {"code", "label", "position", "areas"}
+        assert set(shaped["areas"][0]) == {"code", "label", "position", "definition"}
+
+    def test_a_missing_definition_is_null(self) -> None:
+        area = {"code": "a", "label": "A", "position": 1}
+        fa = {"code": "f", "label": "F", "position": 1, "areas": [area]}
+        data = {"sha256": DIGEST, "domains": [{**TREE[1], "functional_areas": [fa]}]}
+        out = catalog.project_taxonomy(data)
+        assert out is not None
+        assert out["domains"][0]["functional_areas"][0]["areas"][0]["definition"] is None
+
+    def test_an_over_long_definition_is_cut(self) -> None:
+        area = {**AREA3, "definition": "x" * (catalog.MAX_TAXONOMY_DEFINITION + 50)}
+        fa = {"code": "f", "label": "F", "position": 1, "areas": [area]}
+        out = catalog.project_taxonomy(
+            {"sha256": DIGEST, "domains": [{**TREE[1], "functional_areas": [fa]}]}
+        )
+        assert out is not None
+        got = out["domains"][0]["functional_areas"][0]["areas"][0]["definition"]
+        assert got == "x" * catalog.MAX_TAXONOMY_DEFINITION
+
+    @pytest.mark.parametrize("definition", [1, True, ["x"], {"a": 1}])
+    def test_a_non_string_definition_is_malformed(self, definition: Any) -> None:
+        area = {**AREA3, "definition": definition}
+        fa = {"code": "f", "label": "F", "position": 1, "areas": [area]}
+        data = {"sha256": DIGEST, "domains": [{**TREE[1], "functional_areas": [fa]}]}
+        assert catalog.project_taxonomy(data) is None
+
+    @pytest.mark.parametrize(
+        "functional_areas",
+        [
+            "access",
+            ["access"],
+            [None],
+            [{"code": "f", "label": "F", "position": 1}],  # no areas
+            [{"code": "f", "label": "F", "position": 1, "areas": "x"}],
+            [{"code": "f", "label": "F", "position": 1, "areas": ["x"]}],
+            [{"code": "", "label": "F", "position": 1, "areas": []}],
+            [{"code": "f", "label": "", "position": 1, "areas": []}],
+            [{"code": "f", "label": "F", "position": "1", "areas": []}],
+            [{"code": "f", "label": "F", "position": True, "areas": []}],
+            [{"code": "f", "label": "F", "position": 1, "areas": [{"code": "a"}]}],
+        ],
+    )
+    def test_malformed_functional_areas(self, functional_areas: Any) -> None:
+        domain = {**TREE[1], "functional_areas": functional_areas}
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [domain]}) is None
+
+    def test_a_domain_with_neither_level_is_malformed(self) -> None:
+        bare = {"code": "x", "label": "X", "position": 1}
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [bare]}) is None
+
+    def test_too_many_functional_areas_across_domains(self) -> None:
+        fa = {"code": "f", "label": "F", "position": 1, "areas": []}
+        domain = {
+            **TREE[1],
+            "functional_areas": [fa] * (catalog.MAX_TAXONOMY_FUNCTIONAL_AREAS // 2),
+        }
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [domain, domain]}) == {
+            "sha256": DIGEST,
+            "domains": [
+                {**TREE[1], "functional_areas": [fa] * (catalog.MAX_TAXONOMY_FUNCTIONAL_AREAS // 2)}
+            ]
+            * 2,
+        }
+        over = {
+            **TREE[1],
+            "functional_areas": [fa] * (catalog.MAX_TAXONOMY_FUNCTIONAL_AREAS // 2 + 1),
+        }
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [over, over]}) is None
+
+    def test_too_many_areas_across_the_whole_reply(self) -> None:
+        half = catalog.MAX_TAXONOMY_AREAS // 2
+        fa = {"code": "f", "label": "F", "position": 1, "areas": [AREA3] * half}
+        three = {**TREE[1], "functional_areas": [fa]}
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [three, three]}) is not None
+        assert (
+            catalog.project_taxonomy({"sha256": DIGEST, "domains": [three, three, three]}) is None
+        )
+
+    def test_the_area_cap_counts_both_shapes_together(self) -> None:
+        half = catalog.MAX_TAXONOMY_AREAS // 2
+        old = {**DOMAINS[0], "areas": [DOMAINS[0]["areas"][0]] * (half + 1)}
+        fa = {"code": "f", "label": "F", "position": 1, "areas": [AREA3] * half}
+        new = {**TREE[1], "functional_areas": [fa]}
+        assert catalog.project_taxonomy({"sha256": DIGEST, "domains": [old, new]}) is None
