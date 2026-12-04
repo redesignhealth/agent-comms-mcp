@@ -33,7 +33,10 @@ concept). A ``capability_map:<concept-slug>`` key reads the concept's current ca
 ``{rubric_sha256, capabilities: [{capability, sub_capability, description}]}``.
 
 ``catalog_taxonomy`` reads ``GET {URL}/catalog/v1/taxonomy`` (same token exchange):
-``{sha256, domains: [{code, label, position, areas: [{code, label, position}]}]}``.
+``{sha256, domains: [{code, label, position, functional_areas: [{code, label, position,
+areas: [{code, label, position, definition}]}]}]}`` (domain, functional area, area). An older
+Arcadia answers two levels, ``domains: [{..., areas: [{code, label, position}]}]``, and that
+shape is passed through unchanged.
 """
 
 from __future__ import annotations
@@ -83,7 +86,9 @@ _TARGET_RE = re.compile(rf"concept:{_SLUG}|pair:{_SLUG}:[A-Z]{{2}}|capability_ma
 _TARGET_FORMS = "concept:<slug>, pair:<concept-slug>:<MARKET> or capability_map:<concept-slug>"
 MAX_CAPABILITIES = 500
 MAX_TAXONOMY_DOMAINS = 100
-MAX_TAXONOMY_AREAS = 1000  # across all domains
+MAX_TAXONOMY_FUNCTIONAL_AREAS = 200  # across all domains
+MAX_TAXONOMY_AREAS = 1000  # across all domains and functional areas
+MAX_TAXONOMY_DEFINITION = 500  # characters; a longer definition is cut, not refused
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 _NOT_CONFIGURED = "catalog_get is not configured"
@@ -413,9 +418,25 @@ def _taxonomy_entry(item: Any) -> dict[str, Any] | None:
     return {"code": code, "label": label, "position": position}
 
 
+def _taxonomy_area(item: Any) -> dict[str, Any] | None:
+    """A three-level area: ``{code, label, position, definition}``; ``definition`` is a
+    string (cut to ``MAX_TAXONOMY_DEFINITION`` characters) or ``None`` (null or absent)."""
+    entry = _taxonomy_entry(item)
+    if entry is None:
+        return None
+    definition = item.get("definition")
+    if definition is not None and not isinstance(definition, str):
+        return None
+    if definition is not None:
+        definition = definition[:MAX_TAXONOMY_DEFINITION]
+    return {**entry, "definition": definition}
+
+
 def project_taxonomy(data: Any) -> dict[str, Any] | None:
-    """Only ``sha256`` and ``domains`` ({code, label, position, areas: [{code, label,
-    position}]}) from Arcadia's reply, checked; ``None`` if it is not that shape."""
+    """Only ``sha256`` and ``domains`` from Arcadia's reply, checked; ``None`` if it is not
+    that shape. Two shapes, per domain: three levels (domain, ``functional_areas``, ``areas``
+    with a ``definition``) or the older two (domain, ``areas`` without ``functional_areas``,
+    returned as before)."""
     if not isinstance(data, dict):
         return None
     digest, domains = data.get("sha256"), data.get("domains")
@@ -424,32 +445,62 @@ def project_taxonomy(data: Any) -> dict[str, Any] | None:
     if not isinstance(domains, list) or len(domains) > MAX_TAXONOMY_DOMAINS:
         return None
     out: list[dict[str, Any]] = []
-    total = 0
+    functional_total = 0
+    area_total = 0
     for item in domains:
         domain = _taxonomy_entry(item)
-        areas = item.get("areas") if isinstance(item, dict) else None
-        if domain is None or not isinstance(areas, list):
+        if domain is None or not isinstance(item, dict):
             return None
-        total += len(areas)
-        if total > MAX_TAXONOMY_AREAS:
+        if "functional_areas" not in item:
+            areas = item.get("areas")
+            if not isinstance(areas, list):
+                return None
+            area_total += len(areas)
+            if area_total > MAX_TAXONOMY_AREAS:
+                return None
+            shaped_areas = [_taxonomy_entry(area) for area in areas]
+            if any(area is None for area in shaped_areas):
+                return None
+            out.append({**domain, "areas": shaped_areas})
+            continue
+        functional_areas = item["functional_areas"]
+        if not isinstance(functional_areas, list):
             return None
-        shaped_areas = [_taxonomy_entry(area) for area in areas]
-        if any(area is None for area in shaped_areas):
+        functional_total += len(functional_areas)
+        if functional_total > MAX_TAXONOMY_FUNCTIONAL_AREAS:
             return None
-        out.append({**domain, "areas": shaped_areas})
+        shaped_functional: list[dict[str, Any]] = []
+        for functional in functional_areas:
+            entry = _taxonomy_entry(functional)
+            areas = functional.get("areas") if isinstance(functional, dict) else None
+            if entry is None or not isinstance(areas, list):
+                return None
+            area_total += len(areas)
+            if area_total > MAX_TAXONOMY_AREAS:
+                return None
+            shaped_areas = [_taxonomy_area(area) for area in areas]
+            if any(area is None for area in shaped_areas):
+                return None
+            shaped_functional.append({**entry, "areas": shaped_areas})
+        out.append({**domain, "functional_areas": shaped_functional})
     return {"sha256": digest, "domains": out}
 
 
 @catalog_server.tool
 async def taxonomy() -> dict[str, Any]:
-    """Read-only: Arcadia's managed taxonomy, the domains and the areas under each.
+    """Read-only: Arcadia's managed taxonomy, in three levels: domains, the functional
+    areas under each domain, and the areas (capabilities) under each functional area.
     Use it to choose ``taxonomy_area_code`` for a concept (on ``payload.concept`` or a
     concept create) in a ``catalog_candidate`` proposal. Returns ``{"sha256": str,
-    "domains": [{"code", "label", "position", "areas": [{"code", "label",
-    "position"}]}]}`` in display order. Send an AREA ``code`` as
-    ``taxonomy_area_code``; a taxonomy DOMAIN code here is NOT the concept payload's
-    ``domain_code`` (a different list) and is never sent as an area code. Never invent
-    one: a code that is not listed is refused as ``unknown_taxonomy_area``. The list is
+    "domains": [{"code", "label", "position", "functional_areas": [{"code", "label",
+    "position", "areas": [{"code", "label", "position", "definition"}]}]}]}`` in display
+    order; ``definition`` is one sentence on what the area covers, or null. Pick the area
+    whose definition fits the concept and send only that AREA ``code`` as
+    ``taxonomy_area_code``. Domain and functional-area codes are for orientation only and are
+    never sent as an area code; a taxonomy DOMAIN code is also NOT the concept payload's
+    ``domain_code`` (a different list). While Arcadia still answers two levels, a domain
+    lists ``areas`` directly (no ``functional_areas``, no ``definition``). Never invent a
+    code: one that is not listed is refused as ``unknown_taxonomy_area``. The list is
     small and does not change within a task, so read it once per task. If the lookup fails
     (``catalog_unavailable``) do not guess a code. Available only when the board is
     configured for it (otherwise ``catalog_get is not configured``); shares
