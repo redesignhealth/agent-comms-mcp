@@ -436,8 +436,8 @@ async def schema(kind: str) -> dict[str, Any]:
     ``capability_map:<slug>`` target), ``guide`` explains the actions,
     ``target_id`` forms and required fields, and ``examples`` holds a valid
     ``create``, ``upsert`` and ``delete`` action, a ``create`` of a new concept
-    with the version 5 brief fields and a version 6 first page, and a capability
-    map ``upsert``. Call it again before each
+    with the version 5 brief fields, a version 6 ``create`` carrying a first
+    page, and a capability map ``upsert``. Call it again before each
     new submission: ``schema_version`` is how you notice a change.
     A kind with no published schema raises ``invalid_request`` naming the kinds that have one.
     """

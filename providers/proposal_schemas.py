@@ -103,22 +103,31 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   or a signal: {"target_type": "outcome" | "signal", "index": <0-based index into that
   list>}. Arcadia
   refuses every version 5 field on a payload that says schema_version 2, 3 or 4, so a payload that
-  uses one must say 5. Say 5 only when your skill says Arcadia is serving version 5; the board
-  accepts it before Arcadia does, and Arcadia would refuse it.
+  uses one must say 5 or 6. Say the schema_version this tool reports (the board's current one)
+  only when your skill says Arcadia serves that version; the board accepts a version before
+  Arcadia does, and Arcadia would refuse it. Version 5 fields stay valid under version 6.
 - Schema version 6 adds one optional field on a pair's version: first_page, the first-level page, a
-  general one-page summary of the opportunity for a hospital reader. Send it only with
-  schema_version 6, and only when your skill says Arcadia is serving version 6 (the board accepts
-  it before Arcadia does). Fields: summary, faces, typical_sponsor, problem, approaches
-  [{label, text}], signals,
-  ratings, hospital_needs, building_blocks [{name, kind application | platform}], and either
-  examples [{organisation, what_changed, meta}] with peers_saw, or build_factors [{name, sentence,
-  status}] with adoption_path. ratings holds four ratings, impact, difficulty_to_build,
-  path_to_adoption and execution_risk, each {level, why}; impact uses low, medium, high or
-  transformative, the other three low, medium or high. These ratings are separate from the version's
-  assessments: neither is derived from the other. Arcadia refuses the whole page, naming the field,
-  for a figure anywhere in its text (a percentage or a currency amount), a level outside its list,
-  blank text, text over the word or item limits, or path_to_adoption high with no examples. Arcadia
-  refuses first_page on a payload that says schema_version 2 to 5.
+  general one-page summary of the opportunity for a hospital reader. It needs schema_version 6
+  (Arcadia refuses it on a payload that says 2 to 5), so send it only when your skill says Arcadia
+  serves version 6. The board checks only the SHAPE of the page (field names, types, the listed
+  values); Arcadia enforces every limit below and refuses the whole page, naming the field. Fields:
+  summary, faces, typical_sponsor, problem, approaches [{label, text}], signals, ratings,
+  hospital_needs, building_blocks [{name, kind}], and either examples [{organisation, what_changed,
+  meta}] with peers_saw, or build_factors [{name, sentence, status}] with adoption_path; the page
+  needs examples or else both build_factors and adoption_path. Limits (Arcadia's first_page_rules):
+  summary at most 28 words; typical_sponsor at most 5 words; faces one or two of Clinicians,
+  Patients, Operations, none repeated; problem at most 3 items of 20 words; signals at most 2
+  items of 16 words; peers_saw at most 3 items of 16 words; hospital_needs at most 3 items of 14
+  words; adoption_path at most 4 items of 20 words; approaches 2 or 3, each label at most 4 words
+  and text at most 24 words; examples at most 3, each what_changed at most 24 words and meta at
+  most 3 tags of 4 words; build_factors at most 3, each sentence at most 24 words and status at
+  most 3 words; building_blocks at most 4, kind application or platform, name at most 4 words.
+  ratings has impact, difficulty_to_build, path_to_adoption and execution_risk, each {level, why}
+  with why at most 22 words; impact level is low, medium, high or transformative, the other three
+  low, medium or high. path_to_adoption cannot be high when there are no examples. No text may
+  contain a figure: a number followed by % or the word percent, a currency symbol ($, euro, pound,
+  yen) or a currency code (USD, EUR, GBP, CAD) next to a number. No blank text. The page's ratings
+  are separate from the version's assessments: neither is derived from the other.
 - Capability map (since schema version 4): a concept's mapping to the capability rubric is a
   catalog_candidate with target_id "capability_map:<concept-slug>" and action_type "upsert" only
   (no create, no delete). Call catalog_capabilities first: it returns {rubric_sha256, capabilities:
@@ -292,12 +301,12 @@ def _new_concept_example() -> dict[str, Any]:
 
 
 def _brief_example() -> dict[str, Any]:
-    """A version 6 create of a new concept and its first row, with a brief and a first page."""
+    """A version 5 create of a new concept and its first row, with the generic brief fields."""
     return {
         "target_id": "pair:prior-authorization-automation:US",
         "action_type": "create",
         "payload": {
-            "schema_version": 6,
+            "schema_version": 5,
             "research_skill_version": "0.3.1",
             "concept_slug": "prior-authorization-automation",
             "market_code": "US",
@@ -353,11 +362,18 @@ def _brief_example() -> dict[str, Any]:
                         "supports": [{"target_type": "outcome", "index": 0}],
                     }
                 ],
-                "first_page": _first_page_example(),
             },
         },
         "fact_check": copy.deepcopy(_FACT_CHECK),
     }
+
+
+def _first_page_pair_example() -> dict[str, Any]:
+    """The brief example as a version 6 payload carrying a first page."""
+    action = _brief_example()
+    action["payload"]["schema_version"] = 6
+    action["payload"]["version"]["first_page"] = _first_page_example()
+    return action
 
 
 def _first_page_example() -> dict[str, Any]:
@@ -538,7 +554,8 @@ def catalog_candidate_schema() -> dict[str, Any]:
             "create": _concept_example(),
             "upsert": _pair_example(),
             "create_pair_with_concept": _new_concept_example(),
-            "create_pair_with_brief_v6": _brief_example(),
+            "create_pair_with_brief_v5": _brief_example(),
+            "create_pair_with_first_page_v6": _first_page_pair_example(),
             "delete": _delete_example(),
             "upsert_capability_map": _capability_map_example(),
         },
