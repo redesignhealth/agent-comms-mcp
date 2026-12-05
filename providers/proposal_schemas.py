@@ -108,7 +108,8 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
 - Schema version 6 adds one optional field on a pair's version: first_page, the first-level page, a
   general one-page summary of the opportunity for a hospital reader. Send it only with
   schema_version 6, and only when your skill says Arcadia is serving version 6 (the board accepts
-  it before Arcadia does). Fields: summary, faces, typical_sponsor, problem, approaches [{label, text}], signals,
+  it before Arcadia does). Fields: summary, faces, typical_sponsor, problem, approaches
+  [{label, text}], signals,
   ratings, hospital_needs, building_blocks [{name, kind application | platform}], and either
   examples [{organisation, what_changed, meta}] with peers_saw, or build_factors [{name, sentence,
   status}] with adoption_path. ratings holds four ratings, impact, difficulty_to_build,
