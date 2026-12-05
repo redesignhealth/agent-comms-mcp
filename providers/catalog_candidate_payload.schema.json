@@ -256,10 +256,11 @@
           "type": "string"
         },
         "schema_version": {
-          "default": 5,
+          "default": 6,
           "enum": [
             4,
-            5
+            5,
+            6
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -521,12 +522,13 @@
           "title": "Research Skill Version"
         },
         "schema_version": {
-          "default": 5,
+          "default": 6,
           "enum": [
             2,
             3,
             4,
-            5
+            5,
+            6
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -571,12 +573,13 @@
           "title": "Research Skill Version"
         },
         "schema_version": {
-          "default": 5,
+          "default": 6,
           "enum": [
             2,
             3,
             4,
-            5
+            5,
+            6
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -697,12 +700,13 @@
           "type": "string"
         },
         "schema_version": {
-          "default": 5,
+          "default": 6,
           "enum": [
             2,
             3,
             4,
-            5
+            5,
+            6
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -764,6 +768,325 @@
         "agreement_score"
       ],
       "title": "FactCheckRoundIn",
+      "type": "object"
+    },
+    "FirstPageApproachIn": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "text"
+      ],
+      "title": "FirstPageApproachIn",
+      "type": "object"
+    },
+    "FirstPageBuildFactorIn": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "sentence": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Sentence",
+          "type": "string"
+        },
+        "status": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sentence",
+        "status"
+      ],
+      "title": "FirstPageBuildFactorIn",
+      "type": "object"
+    },
+    "FirstPageBuildingBlockIn": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "application",
+            "platform"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "FirstPageBuildingBlockIn",
+      "type": "object"
+    },
+    "FirstPageExampleIn": {
+      "additionalProperties": false,
+      "description": "An implemented project: the organisation by name only, what changed in one sentence, and short tags.",
+      "properties": {
+        "meta": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Meta",
+          "type": "array"
+        },
+        "organisation": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Organisation",
+          "type": "string"
+        },
+        "what_changed": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "What Changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "organisation",
+        "what_changed"
+      ],
+      "title": "FirstPageExampleIn",
+      "type": "object"
+    },
+    "FirstPageImpactLevel": {
+      "description": "The first-level page's impact rating: four levels, the top one `transformative`.",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "transformative"
+      ],
+      "title": "FirstPageImpactLevel",
+      "type": "string"
+    },
+    "FirstPageImpactRatingIn": {
+      "additionalProperties": false,
+      "description": "The page's impact rating: one of low, medium, high, transformative, and why (at most 22 words).",
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/FirstPageImpactLevel"
+        },
+        "why": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "why"
+      ],
+      "title": "FirstPageImpactRatingIn",
+      "type": "object"
+    },
+    "FirstPageIn": {
+      "additionalProperties": false,
+      "description": "The first-level page of a version (payload schema version 6): the general, hospital-facing one-page\nsummary that sits above the detailed brief. Stored as one `CatalogVersionFirstPage` row beside the version.\n\nIt has `examples` (with `peers_saw`) or else `build_factors` and `adoption_path`. No figures: no percentage and\nno currency symbol in any text. The word and item limits, and every other rule, are in\n`schemas/first_page_rules.py` and are checked here, so the whole page is refused with the field named.\nProduct and vendor names are not checked by code.",
+      "properties": {
+        "adoption_path": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Adoption Path",
+          "type": "array"
+        },
+        "approaches": {
+          "items": {
+            "$ref": "#/$defs/FirstPageApproachIn"
+          },
+          "title": "Approaches",
+          "type": "array"
+        },
+        "build_factors": {
+          "items": {
+            "$ref": "#/$defs/FirstPageBuildFactorIn"
+          },
+          "title": "Build Factors",
+          "type": "array"
+        },
+        "building_blocks": {
+          "items": {
+            "$ref": "#/$defs/FirstPageBuildingBlockIn"
+          },
+          "title": "Building Blocks",
+          "type": "array"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/FirstPageExampleIn"
+          },
+          "title": "Examples",
+          "type": "array"
+        },
+        "faces": {
+          "items": {
+            "enum": [
+              "Clinicians",
+              "Patients",
+              "Operations"
+            ],
+            "type": "string"
+          },
+          "title": "Faces",
+          "type": "array"
+        },
+        "hospital_needs": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Hospital Needs",
+          "type": "array"
+        },
+        "peers_saw": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Peers Saw",
+          "type": "array"
+        },
+        "problem": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Problem",
+          "type": "array"
+        },
+        "ratings": {
+          "$ref": "#/$defs/FirstPageRatingsIn"
+        },
+        "signals": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Signals",
+          "type": "array"
+        },
+        "summary": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Summary",
+          "type": "string"
+        },
+        "typical_sponsor": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Typical Sponsor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "faces",
+        "typical_sponsor",
+        "problem",
+        "approaches",
+        "signals",
+        "ratings",
+        "hospital_needs",
+        "building_blocks"
+      ],
+      "title": "FirstPageIn",
+      "type": "object"
+    },
+    "FirstPageLevel": {
+      "description": "The first-level page's other three ratings (difficulty to build, path to adoption, execution risk).",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "FirstPageLevel",
+      "type": "string"
+    },
+    "FirstPageRatingIn": {
+      "additionalProperties": false,
+      "description": "One of the page's other three ratings: one of low, medium, high, and why (at most 22 words).",
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/FirstPageLevel"
+        },
+        "why": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "why"
+      ],
+      "title": "FirstPageRatingIn",
+      "type": "object"
+    },
+    "FirstPageRatingsIn": {
+      "additionalProperties": false,
+      "description": "The page's own four ratings. They are separate from the version's `assessments`: neither is derived from\nthe other. High is good for `impact` and `path_to_adoption`; low is good for `difficulty_to_build` and\n`execution_risk`.",
+      "properties": {
+        "difficulty_to_build": {
+          "$ref": "#/$defs/FirstPageRatingIn"
+        },
+        "execution_risk": {
+          "$ref": "#/$defs/FirstPageRatingIn"
+        },
+        "impact": {
+          "$ref": "#/$defs/FirstPageImpactRatingIn"
+        },
+        "path_to_adoption": {
+          "$ref": "#/$defs/FirstPageRatingIn"
+        }
+      },
+      "required": [
+        "impact",
+        "difficulty_to_build",
+        "path_to_adoption",
+        "execution_risk"
+      ],
+      "title": "FirstPageRatingsIn",
       "type": "object"
     },
     "GapIn": {
@@ -1212,6 +1535,17 @@
           "title": "Fact Check Rounds",
           "type": "array"
         },
+        "first_page": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FirstPageIn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "gaps": {
           "items": {
             "$ref": "#/$defs/GapIn"
@@ -1427,7 +1761,7 @@
     }
   ],
   "title": "Arcadia opportunity catalog candidate payload",
-  "x-schema-version": 5,
+  "x-schema-version": 6,
   "x-vocabularies": {
     "assessment_flag": [
       "vendor_sourced",

@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -22,7 +24,8 @@ from tests.test_proposal_tools import _ENV_PATCH, _OIDC_PATCH, _import_main
 _BOT = "catalog-agent"
 # Same vector as agent-comms-approvals' tests: the canonical-JSON hash Arcadia's
 # schema endpoint reports for this schema (not the raw file hash).
-CANONICAL_VECTOR = "146c74326aeb2fb9b911efd7edd582fbd02a870b8b8b5106527a66737f18c357"
+CANONICAL_VECTOR = "aa016d577cd09954c4907dd99a4357d1d8bf2a0aa23aa6730b21bf3a1cd80a66"
+CANONICAL_V5 = "146c74326aeb2fb9b911efd7edd582fbd02a870b8b8b5106527a66737f18c357"
 CANONICAL_V4 = "265a8c93240d97024bcc2483ecf5557e45962b136eb227af93aee06fbaea5c93"
 CANONICAL_V3 = "23f4eca43c9ae555b490787bf2d84511788f3e2595bb0623cc17a2d28169af81"
 CANONICAL_V2 = "5029b9f3e1ca690dee61a36d9a0063564326aeaaeb82bc7aa7f33d46b61e028d"
@@ -58,6 +61,108 @@ async def _call(main: Any, kind: Any, token: MagicMock | None = None) -> Any:
             return (await client.call_tool("proposals_schema", {"kind": kind})).data
 
 
+# Arcadia's `first_page_rules` (arcadia_api/schemas/first_page_rules.py), restated so the
+# published example cannot drift past what Arcadia refuses.
+_PERCENT = re.compile(r"\d\s*(?:%|(?:percent|per cent)\b)", re.IGNORECASE)
+_CURRENCY = re.compile(
+    r"[$\u20ac\u00a3\u00a5]|\d\s*(?:USD|EUR|GBP|CAD)\b|\b(?:USD|EUR|GBP|CAD)\s*\d", re.IGNORECASE
+)
+_LISTS = {  # list name: (most items, most words per item)
+    "problem": (3, 20),
+    "signals": (2, 16),
+    "peers_saw": (3, 16),
+    "hospital_needs": (3, 14),
+    "adoption_path": (4, 20),
+}
+
+
+def _first_page_problems(page: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+
+    def words(path: str, text: str, limit: int) -> None:
+        if len(text.split()) > limit:
+            problems.append(f"{path}: over {limit} words")
+
+    def strings(node: Any, path: str) -> Any:
+        if isinstance(node, str):
+            yield path, node
+        elif isinstance(node, dict):
+            for k, v in node.items():
+                yield from strings(v, f"{path}.{k}")
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                yield from strings(v, f"{path}[{i}]")
+
+    for path, text in strings(page, "first_page"):
+        if not text.strip():
+            problems.append(f"{path}: blank")
+        if _PERCENT.search(text) or _CURRENCY.search(text):
+            problems.append(f"{path}: carries a figure")
+    words("summary", page["summary"], 28)
+    words("typical_sponsor", page["typical_sponsor"], 5)
+    faces = page["faces"]
+    if not 1 <= len(faces) <= 2 or len(set(faces)) != len(faces):
+        problems.append("faces: one or two, none repeated")
+    if not set(faces) <= {"Clinicians", "Patients", "Operations"}:
+        problems.append("faces: unknown value")
+    for key, (most, per_item) in _LISTS.items():
+        items = page.get(key, [])
+        if len(items) > most:
+            problems.append(f"{key}: over {most} items")
+        for i, text in enumerate(items):
+            words(f"{key}[{i}]", text, per_item)
+    approaches = page["approaches"]
+    if not 2 <= len(approaches) <= 3:
+        problems.append("approaches: 2 or 3")
+    for a in approaches:
+        words("approaches.label", a["label"], 4)
+        words("approaches.text", a["text"], 24)
+    blocks = page["building_blocks"]
+    if len(blocks) > 4:
+        problems.append("building_blocks: over 4 items")
+    for b in blocks:
+        if b["kind"] not in ("application", "platform"):
+            problems.append("building_blocks.kind: unknown")
+        words("building_blocks.name", b["name"], 4)
+    examples = page.get("examples", [])
+    if len(examples) > 3:
+        problems.append("examples: over 3 items")
+    for ex in examples:
+        words("examples.what_changed", ex["what_changed"], 24)
+        tags = ex.get("meta", [])
+        if len(tags) > 3:
+            problems.append("examples.meta: over 3 tags")
+        for tag in tags:
+            words("examples.meta", tag, 4)
+    if examples:
+        if not page.get("peers_saw"):
+            problems.append("peers_saw: required with examples")
+    else:
+        for key in ("build_factors", "adoption_path"):
+            if not page.get(key):
+                problems.append(f"{key}: required with no examples")
+        if page["ratings"]["path_to_adoption"]["level"] == "high":
+            problems.append("examples: path_to_adoption cannot be high with no examples")
+    factors = page.get("build_factors", [])
+    if len(factors) > 3:
+        problems.append("build_factors: over 3 items")
+    for f in factors:
+        words("build_factors.sentence", f["sentence"], 24)
+        words("build_factors.status", f["status"], 3)
+    levels = {
+        "impact": {"low", "medium", "high", "transformative"},
+        "difficulty_to_build": {"low", "medium", "high"},
+        "path_to_adoption": {"low", "medium", "high"},
+        "execution_risk": {"low", "medium", "high"},
+    }
+    for key, allowed in levels.items():
+        rating = page["ratings"][key]
+        if rating["level"] not in allowed:
+            problems.append(f"ratings.{key}.level: not allowed")
+        words(f"ratings.{key}.why", rating["why"], 22)
+    return problems
+
+
 class TestTool:
     async def test_is_mounted_read_only_and_gated_like_other_bot_tools(self, main: Any) -> None:
         tools = {t.name: t for t in await main.mcp.list_tools()}
@@ -76,7 +181,7 @@ class TestTool:
             "examples",
         }
         assert out["kind"] == "catalog_candidate"
-        assert out["schema_version"] == 5 == out["schema"]["x-schema-version"]
+        assert out["schema_version"] == 6 == out["schema"]["x-schema-version"]
         assert out["schema_sha256"] == CANONICAL_VECTOR
         assert out["schema_sha256"] == proposal_schemas.canonical_sha256(out["schema"])
         assert {
@@ -90,6 +195,7 @@ class TestTool:
             "upsert",
             "create_pair_with_concept",
             "create_pair_with_brief_v5",
+            "create_pair_with_first_page_v6",
             "delete",
             "upsert_capability_map",
         }
@@ -184,6 +290,68 @@ class TestTool:
         for text in ("taxonomy_area_code", "outcome", "schema_version 2, 3 or 4"):
             assert text in out["guide"]
 
+    async def test_first_page_example_is_version_6_and_within_arcadias_limits(
+        self, main: Any
+    ) -> None:
+        out = await _call(main, "catalog_candidate")
+        payload = out["examples"]["create_pair_with_first_page_v6"]["payload"]
+        defs = out["schema"]["$defs"]
+        assert payload["schema_version"] == 6
+        page = payload["version"]["first_page"]
+        assert set(defs["FirstPageIn"]["required"]) <= set(page)
+        assert set(page) <= set(defs["FirstPageIn"]["properties"])
+        assert set(page["ratings"]) == set(defs["FirstPageRatingsIn"]["properties"])
+        assert page["examples"][0]["organisation"] == "Example General Hospital"
+        jsonschema.validate(payload, {**out["schema"], "$ref": "#/$defs/ConceptMarketPayload"})
+        assert _first_page_problems(page) == []
+        for text in ("first_page", "schema_version 6", "path_to_adoption cannot be high", "SHAPE"):
+            assert text in out["guide"]
+
+    async def test_the_guide_states_every_limit_the_example_is_checked_against(
+        self, main: Any
+    ) -> None:
+        out = await _call(main, "catalog_candidate")
+        guide = " ".join(out["guide"].split())
+        for text in (
+            "summary at most 28 words",
+            "typical_sponsor at most 5 words",
+            "problem at most 3 items of 20 words",
+            "signals at most 2 items of 16 words",
+            "peers_saw at most 3 items of 16 words",
+            "hospital_needs at most 3 items of 14 words",
+            "adoption_path at most 4 items of 20 words",
+            "approaches 2 or 3",
+            "Clinicians, Patients, Operations",
+            "application or platform",
+            "transformative",
+            "USD, EUR, GBP, CAD",
+        ):
+            assert text in guide
+
+    def test_the_limit_checker_catches_what_arcadia_refuses(self) -> None:
+        page = proposal_schemas._first_page_example()
+        assert _first_page_problems(page) == []
+        for change, key in (
+            ({"summary": "word " * 29}, "summary"),
+            ({"summary": "Saves 20% of staff time."}, "summary"),
+            ({"typical_sponsor": "Costs $5"}, "typical_sponsor"),
+            ({"problem": ["a", "b", "c", "d"]}, "problem"),
+            ({"faces": ["Clinicians", "Clinicians"]}, "faces"),
+            ({"examples": [], "peers_saw": []}, "examples"),
+        ):
+            problems = _first_page_problems({**copy.deepcopy(page), **change})
+            assert any(key in problem for problem in problems), change
+        high = copy.deepcopy(page)
+        high.update(examples=[], peers_saw=[], build_factors=[], adoption_path=[])
+        assert any("path_to_adoption" in p for p in _first_page_problems(high))
+
+    async def test_a_version_5_payload_still_validates(self, main: Any) -> None:
+        out = await _call(main, "catalog_candidate")
+        payload = out["examples"]["create_pair_with_brief_v5"]["payload"]
+        assert payload["schema_version"] == 5
+        assert "first_page" not in payload["version"]
+        jsonschema.validate(payload, {**out["schema"], "$ref": "#/$defs/ConceptMarketPayload"})
+
     @pytest.mark.parametrize(
         "name", ["create", "upsert", "create_pair_with_concept", "upsert_capability_map"]
     )
@@ -254,11 +422,12 @@ class TestSchemaCopy:
         ours = json.loads((_ROOT / "providers" / proposal_schemas.PIN_RESOURCE).read_text())
         assert pin == ours
 
-    def test_pin_is_v5_and_keeps_v2_to_v4_compatible(self) -> None:
+    def test_pin_is_v6_and_keeps_v2_to_v5_compatible(self) -> None:
         pin = json.loads((_ROOT / "providers" / proposal_schemas.PIN_RESOURCE).read_text())
-        assert (pin["schema_version"], pin["vocabulary_version"]) == (5, 4)
+        assert (pin["schema_version"], pin["vocabulary_version"]) == (6, 4)
         assert pin["compatible_arcadia_sha256"] == {
             "2": CANONICAL_V2,
             "3": CANONICAL_V3,
             "4": CANONICAL_V4,
+            "5": CANONICAL_V5,
         }
