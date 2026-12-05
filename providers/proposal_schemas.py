@@ -2,7 +2,7 @@
 
 ``proposals_schema(kind)`` returns this. Two kinds have a schema, each with a short guide:
 
-* ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 5). The
+* ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 6). The
   file is byte-identical to the copy the approvals service validates against and forwards with;
   ``catalog_candidate_payload.schema.pin.json`` beside it records Arcadia's commit and the
   file's sha256, and the tests pin both, so the two repos can only drift on purpose (the
@@ -68,8 +68,8 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
 - New concept with its first row: a brand-new idea is ONE proposal, a create of
   "pair:<slug>:<MARKET>" whose payload also carries "concept", an object with the fields of a
   concept create (slug, name, summary, domain_code, value_types). concept.slug must equal
-  concept_slug, the payload must say schema_version 3, 4 or 5, and one approval creates the concept
-  and
+  concept_slug, the payload must say schema_version 3, 4, 5 or 6, and one approval creates the
+  concept and
   the row's first version. Rules: send "concept" only on a create and only when the concept does
   not exist (the concept exists -> never send it; otherwise Arcadia refuses with CONCEPT_EXISTS
   or, on an upsert, CONCEPT_NOT_ALLOWED); only one open candidate may create a given concept, so a
@@ -105,11 +105,24 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   refuses every version 5 field on a payload that says schema_version 2, 3 or 4, so a payload that
   uses one must say 5. Say 5 only when your skill says Arcadia is serving version 5; the board
   accepts it before Arcadia does, and Arcadia would refuse it.
+- Schema version 6 adds one optional field on a pair's version: first_page, the first-level page, a
+  general one-page summary of the opportunity for a hospital reader. Send it only with
+  schema_version 6, and only when your skill says Arcadia is serving version 6 (the board accepts
+  it before Arcadia does). Fields: summary, faces, typical_sponsor, problem, approaches [{label, text}], signals,
+  ratings, hospital_needs, building_blocks [{name, kind application | platform}], and either
+  examples [{organisation, what_changed, meta}] with peers_saw, or build_factors [{name, sentence,
+  status}] with adoption_path. ratings holds four ratings, impact, difficulty_to_build,
+  path_to_adoption and execution_risk, each {level, why}; impact uses low, medium, high or
+  transformative, the other three low, medium or high. These ratings are separate from the version's
+  assessments: neither is derived from the other. Arcadia refuses the whole page, naming the field,
+  for a figure anywhere in its text (a percentage or a currency amount), a level outside its list,
+  blank text, text over the word or item limits, or path_to_adoption high with no examples. Arcadia
+  refuses first_page on a payload that says schema_version 2 to 5.
 - Capability map (since schema version 4): a concept's mapping to the capability rubric is a
   catalog_candidate with target_id "capability_map:<concept-slug>" and action_type "upsert" only
   (no create, no delete). Call catalog_capabilities first: it returns {rubric_sha256, capabilities:
   [{capability, sub_capability, description}]}. The payload is the schema's CapabilityMapPayload:
-  {schema_version 4 or 5, concept_slug (the <concept-slug> part of target_id), rubric_sha256
+  {schema_version 4, 5 or 6, concept_slug (the <concept-slug> part of target_id), rubric_sha256
   (exactly as
   catalog_capabilities gave it), items}, 1 to 8 items, each {capability, sub_capability (labels
   exactly as listed), relation "addresses" | "requires", weight 1-3, min_level 2 or 3 (required for
@@ -119,9 +132,9 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   upsert without it, BASE_VERSION_REQUIRED). Arcadia may refuse with CONCEPT_NOT_FOUND,
   UNKNOWN_CAPABILITY or RUBRIC_MISMATCH. fact_check is required as for any create or upsert.
 - No unknown fields anywhere. Do not include health-system material; it is refused.
-- schema_version in a payload: a capability map must say 4 or 5. Concept, pair and delete payloads
-  may say 2, 3, 4 or 5 (an embedded concept needs 3, 4 or 5); it defaults to the schema's version
-  when omitted.
+- schema_version in a payload: a capability map must say 4, 5 or 6. Concept, pair and delete
+  payloads may say 2, 3, 4, 5 or 6 (an embedded concept needs 3, 4, 5 or 6); it defaults to the
+  schema's version when omitted.
 """
 
 
@@ -278,12 +291,12 @@ def _new_concept_example() -> dict[str, Any]:
 
 
 def _brief_example() -> dict[str, Any]:
-    """A version 5 create of a new concept and its first row, with the generic brief fields."""
+    """A version 6 create of a new concept and its first row, with a brief and a first page."""
     return {
         "target_id": "pair:prior-authorization-automation:US",
         "action_type": "create",
         "payload": {
-            "schema_version": 5,
+            "schema_version": 6,
             "research_skill_version": "0.3.1",
             "concept_slug": "prior-authorization-automation",
             "market_code": "US",
@@ -339,9 +352,44 @@ def _brief_example() -> dict[str, Any]:
                         "supports": [{"target_type": "outcome", "index": 0}],
                     }
                 ],
+                "first_page": _first_page_example(),
             },
         },
         "fact_check": copy.deepcopy(_FACT_CHECK),
+    }
+
+
+def _first_page_example() -> dict[str, Any]:
+    """A first-level page (schema version 6), examples shape: no figures, within the limits."""
+    return {
+        "summary": "Checks payer rules and prepares each authorization request for staff.",
+        "faces": ["Operations", "Clinicians"],
+        "typical_sponsor": "VP Revenue Cycle",
+        "problem": ["Staff lose hours on payer portals and care waits on approvals."],
+        "approaches": [
+            {"label": "Rule checks", "text": "Check the payer rule before the request is sent."},
+            {"label": "Request assembly", "text": "Prepare the request from the order and notes."},
+        ],
+        "signals": ["Two portfolio companies sell into this workflow."],
+        "ratings": {
+            "impact": {"level": "high", "why": "Faster approvals and less staff rework."},
+            "difficulty_to_build": {"level": "medium", "why": "Payer rules vary often."},
+            "path_to_adoption": {"level": "high", "why": "Peer hospitals already run it."},
+            "execution_risk": {"level": "low", "why": "The pattern is proven elsewhere."},
+        },
+        "hospital_needs": ["Order and notes feed", "Payer rule access"],
+        "building_blocks": [
+            {"name": "EHR", "kind": "application"},
+            {"name": "Rules engine", "kind": "platform"},
+        ],
+        "examples": [
+            {
+                "organisation": "Example General Hospital",
+                "what_changed": "Staff stopped keying requests by hand.",
+                "meta": ["Revenue cycle"],
+            }
+        ],
+        "peers_saw": ["Fewer delayed approvals."],
     }
 
 
@@ -489,7 +537,7 @@ def catalog_candidate_schema() -> dict[str, Any]:
             "create": _concept_example(),
             "upsert": _pair_example(),
             "create_pair_with_concept": _new_concept_example(),
-            "create_pair_with_brief_v5": _brief_example(),
+            "create_pair_with_brief_v6": _brief_example(),
             "delete": _delete_example(),
             "upsert_capability_map": _capability_map_example(),
         },

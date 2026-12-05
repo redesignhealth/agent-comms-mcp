@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -22,7 +23,8 @@ from tests.test_proposal_tools import _ENV_PATCH, _OIDC_PATCH, _import_main
 _BOT = "catalog-agent"
 # Same vector as agent-comms-approvals' tests: the canonical-JSON hash Arcadia's
 # schema endpoint reports for this schema (not the raw file hash).
-CANONICAL_VECTOR = "146c74326aeb2fb9b911efd7edd582fbd02a870b8b8b5106527a66737f18c357"
+CANONICAL_VECTOR = "aa016d577cd09954c4907dd99a4357d1d8bf2a0aa23aa6730b21bf3a1cd80a66"
+CANONICAL_V5 = "146c74326aeb2fb9b911efd7edd582fbd02a870b8b8b5106527a66737f18c357"
 CANONICAL_V4 = "265a8c93240d97024bcc2483ecf5557e45962b136eb227af93aee06fbaea5c93"
 CANONICAL_V3 = "23f4eca43c9ae555b490787bf2d84511788f3e2595bb0623cc17a2d28169af81"
 CANONICAL_V2 = "5029b9f3e1ca690dee61a36d9a0063564326aeaaeb82bc7aa7f33d46b61e028d"
@@ -76,7 +78,7 @@ class TestTool:
             "examples",
         }
         assert out["kind"] == "catalog_candidate"
-        assert out["schema_version"] == 5 == out["schema"]["x-schema-version"]
+        assert out["schema_version"] == 6 == out["schema"]["x-schema-version"]
         assert out["schema_sha256"] == CANONICAL_VECTOR
         assert out["schema_sha256"] == proposal_schemas.canonical_sha256(out["schema"])
         assert {
@@ -89,7 +91,7 @@ class TestTool:
             "create",
             "upsert",
             "create_pair_with_concept",
-            "create_pair_with_brief_v5",
+            "create_pair_with_brief_v6",
             "delete",
             "upsert_capability_map",
         }
@@ -148,11 +150,13 @@ class TestTool:
         for text in ("capability_map:<concept-slug>", "catalog_capabilities", "UNKNOWN_CAPABILITY"):
             assert text in out["guide"]
 
-    async def test_brief_example_uses_the_version_5_fields_and_validates(self, main: Any) -> None:
+    async def test_brief_example_uses_the_version_5_fields_and_a_first_page_and_validates(
+        self, main: Any
+    ) -> None:
         out = await _call(main, "catalog_candidate")
-        payload = out["examples"]["create_pair_with_brief_v5"]["payload"]
+        payload = out["examples"]["create_pair_with_brief_v6"]["payload"]
         defs = out["schema"]["$defs"]
-        assert payload["schema_version"] == 5
+        assert payload["schema_version"] == 6
         assert {"research_skill_version"} <= set(payload)
         assert {"taxonomy_area_code", "workflow_label"} <= set(payload["concept"])
         # Pinned to a small subset of the area codes seeded by Arcadia migration
@@ -183,6 +187,25 @@ class TestTool:
             assert name in defs
         for text in ("taxonomy_area_code", "outcome", "schema_version 2, 3 or 4"):
             assert text in out["guide"]
+        page = version["first_page"]
+        assert set(defs["FirstPageIn"]["required"]) <= set(page)
+        assert set(page) <= set(defs["FirstPageIn"]["properties"])
+        assert set(page["ratings"]) == set(defs["FirstPageRatingsIn"]["properties"])
+        assert page["examples"][0]["organisation"] == "Example General Hospital"
+        for text in (
+            "first_page",
+            "schema_version 2 to 5",
+            "path_to_adoption high",
+            "separate from",
+        ):
+            assert text in out["guide"]
+
+    async def test_a_version_5_payload_still_validates(self, main: Any) -> None:
+        out = await _call(main, "catalog_candidate")
+        payload = copy.deepcopy(out["examples"]["create_pair_with_brief_v6"]["payload"])
+        payload["schema_version"] = 5
+        del payload["version"]["first_page"]
+        jsonschema.validate(payload, {**out["schema"], "$ref": "#/$defs/ConceptMarketPayload"})
 
     @pytest.mark.parametrize(
         "name", ["create", "upsert", "create_pair_with_concept", "upsert_capability_map"]
@@ -254,11 +277,12 @@ class TestSchemaCopy:
         ours = json.loads((_ROOT / "providers" / proposal_schemas.PIN_RESOURCE).read_text())
         assert pin == ours
 
-    def test_pin_is_v5_and_keeps_v2_to_v4_compatible(self) -> None:
+    def test_pin_is_v6_and_keeps_v2_to_v5_compatible(self) -> None:
         pin = json.loads((_ROOT / "providers" / proposal_schemas.PIN_RESOURCE).read_text())
-        assert (pin["schema_version"], pin["vocabulary_version"]) == (5, 4)
+        assert (pin["schema_version"], pin["vocabulary_version"]) == (6, 4)
         assert pin["compatible_arcadia_sha256"] == {
             "2": CANONICAL_V2,
             "3": CANONICAL_V3,
             "4": CANONICAL_V4,
+            "5": CANONICAL_V5,
         }
