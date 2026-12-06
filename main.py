@@ -12,6 +12,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any, NoReturn
@@ -38,6 +39,7 @@ from exceptions import (
     AccessDeniedError,
     AgentRetiredError,
     ConversationArchivedError,
+    DelegatedDecisionRefusedError,
     ExternalResolutionError,
     HoldAlreadyDecidedError,
     HoldAwaitingAutoReviewError,
@@ -67,6 +69,7 @@ from providers.comms import (
 from providers.proposals import proposals_server
 from scopes import (
     PROPOSAL_APPLY_RECORD_SCOPE,
+    PROPOSAL_DECIDE_DELEGATED_SCOPE,
     PROPOSAL_FORWARD_REFUSAL_SCOPE,
     PROPOSAL_SUBMIT_SCOPE,
     check_resource_scope,
@@ -1083,6 +1086,66 @@ async def _authenticate_forward_refusal_caller(request: Request) -> tuple[str | 
     return sub, 200
 
 
+# Subjects allowed to call ``POST /proposals/{hold_id}/decide-delegated``
+# (TECH-11295): comma-separated, read on every call, default empty so nobody can
+# until an operator names Paperclip's service identity.
+PROPOSAL_DECIDE_DELEGATED_SUBS_ENV = "PROPOSAL_DECIDE_DELEGATED_ALLOWED_SUBS"
+_DECIDE_DELEGATED_EMAIL_MAX_LENGTH = 320
+_CONTENT_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+async def _authenticate_decide_delegated_caller(
+    request: Request, *, surface: str = "decide_delegated"
+) -> tuple[str | None, int]:
+    """Gate for ``POST /proposals/{hold_id}/decide-delegated`` (TECH-11295): a
+    verified agent-chain SERVICE token (never Okta/interactive) carrying
+    ``PROPOSAL_DECIDE_DELEGATED_SCOPE`` whose subject is on
+    ``PROPOSAL_DECIDE_DELEGATED_ALLOWED_SUBS``. Returns ``(sub, 200)`` or
+    ``(None, 401 | 403)``. Any other verified token (an ordinary agent token,
+    even with ``comms:admin``) is a 403 audited as
+    ``denied.proposal_decide_delegated_<reason>``, like ``/decide``'s gate."""
+    token_str = _extract_bearer_token(request)
+    if token_str is None:
+        return None, 401
+    token = await _verify_agent_token(token_str)
+    if token is None:
+        # An Okta/interactive token is not an agent token: attribute the refusal.
+        interactive = await _okta_provider.verify_token(token_str)
+        if interactive is None:
+            return None, 401
+        rejected_sub = try_resolve_email(interactive) or "unknown"
+        async with get_session_factory()() as session:
+            await service.audit_denied_proposal_submission(
+                session,
+                actor_sub=rejected_sub,
+                reason="not_agent_token",
+                surface=surface,
+            )
+        return None, 403
+    sub = try_resolve_email(token)
+    if sub is None:
+        return None, 401
+    allowed = {
+        entry.strip()
+        for entry in os.environ.get(PROPOSAL_DECIDE_DELEGATED_SUBS_ENV, "").split(",")
+        if entry.strip()
+    }
+    reason: str | None = None
+    if is_interactive_token(token):
+        reason = "not_agent_token"
+    elif PROPOSAL_DECIDE_DELEGATED_SCOPE not in scopes_for_token(token):
+        reason = "missing_scope"
+    elif sub not in allowed:
+        reason = "sub_not_allowed"
+    if reason is not None:
+        async with get_session_factory()() as session:
+            await service.audit_denied_proposal_submission(
+                session, actor_sub=sub, reason=reason, surface=surface
+            )
+        return None, 403
+    return sub, 200
+
+
 MAX_PROPOSAL_REQUEST_BYTES = 5 * 1024 * 1024  # 5 MiB (TECH-7720)
 
 
@@ -1723,6 +1786,152 @@ async def decide_proposal_route(request: Request) -> Response:
             return JSONResponse({"error": "invalid_request", "detail": str(exc)}, status_code=400)
         except Exception:
             logger.exception("decide_proposal invariant violation for hold_id=%s", hold_id)
+            return JSONResponse({"error": "internal_error"}, status_code=500)
+
+    return JSONResponse(result, status_code=200)
+
+
+@mcp.custom_route("/proposals/service-read", methods=["POST"])
+async def service_read_proposals_route(request: Request) -> Response:
+    """Per-id read for the delegated-decision service (TECH-11295). Body
+    ``{"ids": [<hold id>, ...]}`` (1-50). Same gate as ``decide-delegated``
+    (audited under ``service_read``). No listing: the caller names the ids.
+    See ``service.read_proposals_for_service`` for what each entry holds."""
+    caller, status = await _authenticate_decide_delegated_caller(request, surface="service_read")
+    if caller is None:
+        return JSONResponse({"error": "unauthorized"}, status_code=status)
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        return JSONResponse({"error": "invalid_json"}, status_code=422)
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        return JSONResponse({"error": "invalid_ids"}, status_code=422)
+    if len(ids) > service.MAX_SERVICE_READ_IDS:
+        return JSONResponse(
+            {"error": "too_many_ids", "max": service.MAX_SERVICE_READ_IDS}, status_code=422
+        )
+    entries: list[dict[str, Any] | uuid.UUID] = []
+    for raw in ids:
+        try:
+            entries.append(uuid.UUID(raw))
+        except ValueError:
+            entries.append({"id": raw[:64], "found": False, "error": "not_found"})
+    async with get_session_factory()() as session:
+        try:
+            found = await service.read_proposals_for_service(
+                session, hold_ids=[e for e in entries if isinstance(e, uuid.UUID)]
+            )
+        except Exception:
+            logger.exception("service_read failure")
+            return JSONResponse({"error": "internal_error"}, status_code=500)
+    it = iter(found)
+    proposals = [next(it) if isinstance(e, uuid.UUID) else e for e in entries]
+    return JSONResponse({"proposals": proposals}, status_code=200)
+
+
+@mcp.custom_route("/proposals/{hold_id}/decide-delegated", methods=["POST"])
+async def decide_proposal_delegated_route(request: Request) -> Response:
+    """A service identity records a person's decision (TECH-11295). Body:
+    ``{"decision": "approve" | "reject", "on_behalf_of_email": str,
+    "expected_content_digest": "sha256:<hex>", "decision_note"?: str,
+    "decision_reason_code"?: str}``. Caller: an agent-chain service token with
+    ``proposals:decide_delegated`` on ``PROPOSAL_DECIDE_DELEGATED_ALLOWED_SUBS``
+    (``_authenticate_decide_delegated_caller``). Checks, in order: the person is
+    an owner of the proposal (uniform 404), the kind is delegable and not
+    cross-brain (400 ``kind_not_delegable``), the content digest matches
+    (409 ``content_changed``, no state change), then the same decision path as
+    ``/decide`` (``service.decide_proposal_delegated``). Wire contract:
+    ``docs/DELEGATED-DECISIONS.md``."""
+    relayed_by_sub, status = await _authenticate_decide_delegated_caller(request)
+    if relayed_by_sub is None:
+        return JSONResponse({"error": "unauthorized"}, status_code=status)
+
+    try:
+        hold_id = uuid.UUID(request.path_params["hold_id"])
+    except ValueError:
+        return JSONResponse(_UNIFORM_HOLD_NOT_FOUND, status_code=404)
+
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        return JSONResponse({"error": "invalid_json"}, status_code=422)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "invalid_body"}, status_code=422)
+    decision = body.get("decision")
+    if decision not in ("approve", "reject"):
+        return JSONResponse(
+            {"error": "invalid_decision", "detail": "decision must be 'approve' or 'reject'"},
+            status_code=422,
+        )
+    on_behalf_of_email = body.get("on_behalf_of_email")
+    if (
+        not isinstance(on_behalf_of_email, str)
+        or "@" not in on_behalf_of_email
+        or len(on_behalf_of_email) > _DECIDE_DELEGATED_EMAIL_MAX_LENGTH
+    ):
+        return JSONResponse({"error": "invalid_on_behalf_of_email"}, status_code=422)
+    expected_digest = body.get("expected_content_digest")
+    if not isinstance(expected_digest, str) or not _CONTENT_DIGEST_RE.match(expected_digest):
+        return JSONResponse({"error": "invalid_expected_content_digest"}, status_code=422)
+    decision_note = body.get("decision_note")
+    if decision_note is not None and (
+        not isinstance(decision_note, str)
+        or len(decision_note) > service.MAX_DECISION_REASON_LENGTH
+    ):
+        return JSONResponse({"error": "invalid_decision_note"}, status_code=422)
+    decision_reason_code = body.get("decision_reason_code")
+    if decision_reason_code is not None and (
+        not isinstance(decision_reason_code, str)
+        or decision_reason_code not in models.DECISION_REASON_CODES
+    ):
+        codes = models.DECISION_REASON_CODES
+        return JSONResponse(
+            {
+                "error": "invalid_decision_reason_code",
+                "detail": f"decision_reason_code must be one of {codes!r}",
+            },
+            status_code=400,
+        )
+    if decision == "reject":
+        has_note = isinstance(decision_note, str) and bool(decision_note.strip())
+        has_code = decision_reason_code is not None and decision_reason_code != "other"
+        if not (has_note or has_code):
+            return JSONResponse(
+                {
+                    "error": "decision_note_required",
+                    "detail": (
+                        "decision_note is required and must be non-empty to reject "
+                        "unless a decision_reason_code other than 'other' is supplied"
+                    ),
+                },
+                status_code=400,
+            )
+
+    async with get_session_factory()() as session:
+        try:
+            result = await service.decide_proposal_delegated(
+                session,
+                relayed_by_sub=relayed_by_sub,
+                on_behalf_of_email=on_behalf_of_email,
+                hold_id=hold_id,
+                decision=decision,
+                decision_note=decision_note,
+                decision_reason_code=decision_reason_code,
+                expected_content_digest=expected_digest,
+                judge=plugins.get_proposal_judge(),
+            )
+        except AccessDeniedError:
+            return JSONResponse(_UNIFORM_HOLD_NOT_FOUND, status_code=404)
+        except DelegatedDecisionRefusedError as exc:
+            http_status = 409 if exc.code == "content_changed" else 400
+            return JSONResponse({"error": exc.code}, status_code=http_status)
+        except HoldAlreadyDecidedError as exc:
+            return JSONResponse({"error": "already_decided", "status": exc.status}, status_code=409)
+        except ProposalDecisionValidationError as exc:
+            return JSONResponse({"error": "invalid_request", "detail": str(exc)}, status_code=400)
+        except Exception:
+            logger.exception("decide_proposal_delegated failure for hold_id=%s", hold_id)
             return JSONResponse({"error": "internal_error"}, status_code=500)
 
     return JSONResponse(result, status_code=200)

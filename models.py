@@ -150,7 +150,10 @@ PROPOSAL_HOLD_STATUSES = (
 # system that owns the proposal's kind (``proposals_admin_resolve_external``);
 # ``decided_by_actor_id`` then holds that system's service identity, never a
 # reviewer.
-PROPOSAL_HOLD_DECISION_SOURCES = ("human", "auto", "bot", "external")
+PROPOSAL_HOLD_DECISION_SOURCES = ("human", "auto", "bot", "external", "human_delegated")
+# `"human_delegated"` (TECH-11295) marks a person's decision relayed by a
+# service identity (Paperclip) through `decide-delegated`;
+# ``decided_by_actor_id`` is the person, never the relaying service.
 # `"bot"` (TECH-6018) marks a decision made by the SUBMITTING bot itself
 # (currently only via withdraw) -- distinct from `"auto"` (the TECH-5877
 # judge, evaluated on the board's own behalf) and `"human"` (a reviewer
