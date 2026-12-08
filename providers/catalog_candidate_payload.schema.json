@@ -256,11 +256,12 @@
           "type": "string"
         },
         "schema_version": {
-          "default": 6,
+          "default": 7,
           "enum": [
             4,
             5,
-            6
+            6,
+            7
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -522,13 +523,14 @@
           "title": "Research Skill Version"
         },
         "schema_version": {
-          "default": 6,
+          "default": 7,
           "enum": [
             2,
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -573,13 +575,14 @@
           "title": "Research Skill Version"
         },
         "schema_version": {
-          "default": 6,
+          "default": 7,
           "enum": [
             2,
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -700,13 +703,14 @@
           "type": "string"
         },
         "schema_version": {
-          "default": 6,
+          "default": 7,
           "enum": [
             2,
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -915,7 +919,7 @@
     },
     "FirstPageIn": {
       "additionalProperties": false,
-      "description": "The first-level page of a version (payload schema version 6): the general, hospital-facing one-page\nsummary that sits above the detailed brief. Stored as one `CatalogVersionFirstPage` row beside the version.\n\nIt has `examples` (with `peers_saw`) or else `build_factors` and `adoption_path`. No figures: no percentage and\nno currency symbol in any text. The word and item limits, and every other rule, are in\n`schemas/first_page_rules.py` and are checked here, so the whole page is refused with the field named.\nProduct and vendor names are not checked by code.",
+      "description": "The first-level page of a version (payload schema version 6; `short_title` and `impact_line` version 7):\nthe general, hospital-facing one-page summary that sits above the detailed brief. Stored as one `CatalogVersionFirstPage` row beside the version.\n\nIt has `examples` (with `peers_saw`) or else `build_factors` and `adoption_path`. No figures: no percentage and\nno currency symbol in any text. The word and item limits, and every other rule, are in\n`schemas/first_page_rules.py` and are checked here, so the whole page is refused with the field named.\nProduct and vendor names are not checked by code.",
       "properties": {
         "adoption_path": {
           "items": {
@@ -975,6 +979,20 @@
           "title": "Hospital Needs",
           "type": "array"
         },
+        "impact_line": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impact Line"
+        },
         "peers_saw": {
           "items": {
             "minLength": 1,
@@ -995,6 +1013,20 @@
         },
         "ratings": {
           "$ref": "#/$defs/FirstPageRatingsIn"
+        },
+        "short_title": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Short Title"
         },
         "signals": {
           "items": {
@@ -1761,7 +1793,7 @@
     }
   ],
   "title": "Arcadia opportunity catalog candidate payload",
-  "x-schema-version": 6,
+  "x-schema-version": 7,
   "x-vocabularies": {
     "assessment_flag": [
       "vendor_sourced",
