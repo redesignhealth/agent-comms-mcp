@@ -15,7 +15,7 @@ exclude-newer-span = "P7D"
 
 [[package]]
 name = "agent-comms-mcp"
-version = "0.9.17"
+version = "0.9.18"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
