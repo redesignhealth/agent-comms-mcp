@@ -2,7 +2,7 @@
 
 ``proposals_schema(kind)`` returns this. Two kinds have a schema, each with a short guide:
 
-* ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 6). The
+* ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 7). The
   file is byte-identical to the copy the approvals service validates against and forwards with;
   ``catalog_candidate_payload.schema.pin.json`` beside it records Arcadia's commit and the
   file's sha256, and the tests pin both, so the two repos can only drift on purpose (the
@@ -68,7 +68,7 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
 - New concept with its first row: a brand-new idea is ONE proposal, a create of
   "pair:<slug>:<MARKET>" whose payload also carries "concept", an object with the fields of a
   concept create (slug, name, summary, domain_code, value_types). concept.slug must equal
-  concept_slug, the payload must say schema_version 3, 4, 5 or 6, and one approval creates the
+  concept_slug, the payload must say schema_version 3, 4, 5, 6 or 7, and one approval creates the
   concept and
   the row's first version. Rules: send "concept" only on a create and only when the concept does
   not exist (the concept exists -> never send it; otherwise Arcadia refuses with CONCEPT_EXISTS
@@ -103,9 +103,9 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   or a signal: {"target_type": "outcome" | "signal", "index": <0-based index into that
   list>}. Arcadia
   refuses every version 5 field on a payload that says schema_version 2, 3 or 4, so a payload that
-  uses one must say 5 or 6. Say the schema_version this tool reports (the board's current one)
+  uses one must say 5, 6 or 7. Say the schema_version this tool reports (the board's current one)
   only when your skill says Arcadia serves that version; the board accepts a version before
-  Arcadia does, and Arcadia would refuse it. Version 5 fields stay valid under version 6.
+  Arcadia does, and Arcadia would refuse it. Version 5 and 6 fields stay valid under version 7.
 - Schema version 6 adds one optional field on a pair's version: first_page, the first-level page, a
   general one-page summary of the opportunity for a hospital reader. It needs schema_version 6
   (Arcadia refuses it on a payload that says 2 to 5), so send it only when your skill says Arcadia
@@ -128,11 +128,15 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   contain a figure: a number followed by % or the word percent, a currency symbol ($, euro, pound,
   yen) or a currency code (USD, EUR, GBP, CAD) next to a number. No blank text. The page's ratings
   are separate from the version's assessments: neither is derived from the other.
+- Schema version 7 adds two optional texts on first_page: short_title (at most 5 words) and
+  impact_line (at most 10 words). Both need schema_version 7 (Arcadia refuses them on a payload
+  that says 2 to 6), so send them only when your skill says Arcadia serves version 7. The board
+  checks only that they are text; Arcadia enforces the word limits.
 - Capability map (since schema version 4): a concept's mapping to the capability rubric is a
   catalog_candidate with target_id "capability_map:<concept-slug>" and action_type "upsert" only
   (no create, no delete). Call catalog_capabilities first: it returns {rubric_sha256, capabilities:
   [{capability, sub_capability, description}]}. The payload is the schema's CapabilityMapPayload:
-  {schema_version 4, 5 or 6, concept_slug (the <concept-slug> part of target_id), rubric_sha256
+  {schema_version 4, 5, 6 or 7, concept_slug (the <concept-slug> part of target_id), rubric_sha256
   (exactly as
   catalog_capabilities gave it), items}, 1 to 8 items, each {capability, sub_capability (labels
   exactly as listed), relation "addresses" | "requires", weight 1-3, min_level 2 or 3 (required for
@@ -142,9 +146,9 @@ action fields (proposals_submit(kind="catalog_candidate", action=...)):
   upsert without it, BASE_VERSION_REQUIRED). Arcadia may refuse with CONCEPT_NOT_FOUND,
   UNKNOWN_CAPABILITY or RUBRIC_MISMATCH. fact_check is required as for any create or upsert.
 - No unknown fields anywhere. Do not include health-system material; it is refused.
-- schema_version in a payload: a capability map must say 4, 5 or 6. Concept, pair and delete
-  payloads may say 2, 3, 4, 5 or 6 (an embedded concept needs 3, 4, 5 or 6); it defaults to the
-  schema's version when omitted.
+- schema_version in a payload: a capability map must say 4, 5, 6 or 7. Concept, pair and delete
+  payloads may say 2 to 7 (an embedded concept needs 3 to 7); it defaults to the schema's version
+  when omitted.
 """
 
 
