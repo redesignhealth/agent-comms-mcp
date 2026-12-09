@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "ArcanaSourceCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "arcana_source"
+        },
+        "length": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "source_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "source_id",
+        "start",
+        "length"
+      ],
+      "type": "object"
+    },
     "AssessmentScoreCitation": {
       "additionalProperties": false,
       "properties": {
@@ -71,8 +99,50 @@
         },
         {
           "$ref": "#/$defs/CatalogRowCitation"
+        },
+        {
+          "$ref": "#/$defs/ArcanaSourceCitation"
+        },
+        {
+          "$ref": "#/$defs/ExternalCitation"
         }
       ]
+    },
+    "ExternalCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "external"
+        },
+        "retrieved_on": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "structured_data",
+            "public_web"
+          ]
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 500,
+          "pattern": "^https://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "url",
+        "title",
+        "retrieved_on",
+        "tier"
+      ],
+      "type": "object"
     },
     "InterviewAnswerCitation": {
       "additionalProperties": false,
@@ -131,6 +201,29 @@
         "length"
       ],
       "type": "object"
+    },
+    "SiteRow": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "maxLength": 800,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "citations"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -155,6 +248,27 @@
     "row_version": {
       "minimum": 1,
       "type": "integer"
+    },
+    "rows": {
+      "additionalProperties": false,
+      "properties": {
+        "problem_in_site_words": {
+          "$ref": "#/$defs/SiteRow"
+        },
+        "readiness": {
+          "$ref": "#/$defs/SiteRow"
+        },
+        "site_baseline": {
+          "$ref": "#/$defs/SiteRow"
+        },
+        "site_data": {
+          "$ref": "#/$defs/SiteRow"
+        },
+        "stated_priority": {
+          "$ref": "#/$defs/SiteRow"
+        }
+      },
+      "type": "object"
     },
     "schema_version": {
       "const": 1
@@ -187,6 +301,7 @@
     "row_version",
     "mode",
     "site_knowledge_as_of",
+    "rows",
     "summary"
   ],
   "title": "AppliedBriefPayload",
