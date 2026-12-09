@@ -3,6 +3,7 @@
 * Never auto-approved, whatever the judge plugin returns; never decided by the owner.
 * An open row is never edited in place by a resubmission.
 * ``action`` is capped at 64 KiB, not the 16 KiB default.
+* Resolved externally; Arcadia's refusal is relayed; served on the external queue.
 
 The board checks no structure for this kind here, so the action below is a stand-in.
 """
@@ -25,7 +26,11 @@ from starlette.routing import Route
 
 import plugins
 import service
-from exceptions import ProposalDecisionValidationError, ProposalImmutableError
+from exceptions import (
+    ExternalResolutionError,
+    ProposalDecisionValidationError,
+    ProposalImmutableError,
+)
 from models import ProposalHold
 from plugins import ProposalVerdict
 from tests.proposal_judge_fakes import FakeProposalJudge
@@ -41,6 +46,8 @@ pytestmark = pytest.mark.usefixtures("_migrated_schema")
 
 _OWNER = "owner-a@example.com"
 _BOT = "site-agent-1"
+_RESOLVER = "arcadia-service"
+_FORWARDER = "agent-comms-approvals"
 _KIND = "applied_brief"
 _ACTION: dict[str, Any] = {
     "target_id": "applied-brief:example-health-system:discharge-coordination:DE",
@@ -227,3 +234,83 @@ class TestActionCapOnSubmit:
         assert resp.status_code == 422
         assert "exceeds 65536 bytes" in resp.json()["detail"]
         assert await _rows(session) == []
+
+
+class TestExternalResolution:
+    async def _resolve(
+        self, session: AsyncSession, pid: str, outcome: str, note: str | None
+    ) -> dict[str, Any]:
+        return await service.resolve_external_proposal(
+            session,
+            resolver_sub=_RESOLVER,
+            hold_id=uuid.UUID(pid),
+            outcome=outcome,
+            note=note,
+            external_ref="brief-17",
+        )
+
+    async def test_applied_with_an_empty_note(self, session: AsyncSession) -> None:
+        pid = str((await _submit(session))["proposal_id"])
+        result = await self._resolve(session, pid, "applied", None)
+        assert result["status"] == "applied"
+        hold = (await _rows(session))[0]
+        assert (hold.status, hold.decision_source) == ("applied", "external")
+        assert hold.external_ref == "brief-17"
+
+    async def test_rejected_needs_a_note_and_keeps_it(self, session: AsyncSession) -> None:
+        pid = str((await _submit(session))["proposal_id"])
+        with pytest.raises(ExternalResolutionError):
+            await self._resolve(session, pid, "rejected", None)
+        await self._resolve(session, pid, "rejected", "not_a_priority: later")
+        hold = (await _rows(session))[0]
+        assert (hold.status, hold.decision_note) == ("rejected", "not_a_priority: later")
+
+    async def test_already_decided_is_final(self, session: AsyncSession) -> None:
+        pid = str((await _submit(session))["proposal_id"])
+        await self._resolve(session, pid, "applied", None)
+        with pytest.raises(ExternalResolutionError) as caught:
+            await self._resolve(session, pid, "rejected", "Superseded: a newer request")
+        assert caught.value.code == "already_decided"
+        assert (await _rows(session))[0].status == "applied"
+
+    async def test_the_agent_sees_the_outcome_not_who_decided(self, session: AsyncSession) -> None:
+        pid = str((await _submit(session))["proposal_id"])
+        await self._resolve(session, pid, "rejected", "Superseded: a newer request")
+        seen = await service.get_proposal_for_bot(
+            session, hold_id=uuid.UUID(pid), requesting_bot_sub=_BOT
+        )
+        assert seen["status"] == "rejected"
+        assert seen["decision_note"] == "Superseded: a newer request"
+        assert _RESOLVER not in repr(seen)
+
+
+class TestExternalQueueAndRefusal:
+    async def test_pending_briefs_are_on_the_external_queue(self, session: AsyncSession) -> None:
+        pid = str((await _submit(session))["proposal_id"])
+        listed = await service.list_external_resolution_queue(
+            session, requesting_sub=_FORWARDER, kind=_KIND
+        )
+        assert [p["hold_id"] for p in listed["proposals"]] == [pid]
+        catalog = await service.list_external_resolution_queue(
+            session, requesting_sub=_FORWARDER, kind="catalog_candidate"
+        )
+        assert catalog["proposals"] == []
+
+    async def test_a_refusal_closes_it_and_the_agent_reads_the_reason(
+        self, session: AsyncSession
+    ) -> None:
+        pid = str((await _submit(session))["proposal_id"])
+        errors = [{"path": "payload.rows", "rule": "CITATION_NOT_RESOLVED", "message": "x"}]
+        await service.record_forward_refusal(
+            session,
+            forwarder_sub=_FORWARDER,
+            hold_id=uuid.UUID(pid),
+            note="Arcadia refused this proposal (HTTP 422, INVALID_PAYLOAD).",
+            code="INVALID_PAYLOAD",
+            errors=errors,
+        )
+        seen = await service.get_proposal_for_bot(
+            session, hold_id=uuid.UUID(pid), requesting_bot_sub=_BOT
+        )
+        assert seen["status"] == "rejected"
+        assert seen["external_refusal"] == {"code": "INVALID_PAYLOAD", "errors": errors}
