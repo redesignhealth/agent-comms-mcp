@@ -1,0 +1,9 @@
+{
+  "repo": "redesignhealth/arcadia",
+  "path": "apps/api/src/arcadia_api/schemas/applied_brief_payload.schema.json",
+  "commit": "289bd641b882b0752bbfbfce66c3608b4cd7d563",
+  "blob_sha": "3fb0bbfe1c5b8d5cfd321ddbd8f3ccb44e500df8",
+  "sha256": "72f35fc693a4ad3798de9554b728d9b380886739290285b8203b9642697b5ad2",
+  "schema_version": 1,
+  "note": "Copied from the head of Arcadia's open BLU-133 pull request 1522 (branch blu-133-applied-brief-intake-mirror), not yet merged; refresh commit to the merged Arcadia commit before this is marked ready."
+}
