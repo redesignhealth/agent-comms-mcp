@@ -80,8 +80,8 @@ class TestTool:
         for text in ("site-match:<site-slug>:<concept-slug>:<MARKET>:r<seq>", "rank", "64 KiB"):
             assert text in out["guide"]
 
-    def test_both_kinds_are_listed(self) -> None:
-        assert set(proposal_schemas.SCHEMAS) == {"catalog_candidate", _KIND}
+    def test_all_kinds_are_listed(self) -> None:
+        assert set(proposal_schemas.SCHEMAS) == {"catalog_candidate", _KIND, "applied_brief"}
 
 
 class TestExample:
