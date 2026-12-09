@@ -1,0 +1,9 @@
+{
+  "repo": "redesignhealth/arcadia",
+  "path": "apps/api/src/arcadia_api/schemas/applied_brief_payload.schema.json",
+  "commit": "7a7aa884d147a7d1e91109426b421edce6565b00",
+  "blob_sha": "3fb0bbfe1c5b8d5cfd321ddbd8f3ccb44e500df8",
+  "sha256": "72f35fc693a4ad3798de9554b728d9b380886739290285b8203b9642697b5ad2",
+  "schema_version": 1,
+  "note": "Copied from Arcadia's merged BLU-133 pull request 1527 (commit 7a7aa884d147a7d1e91109426b421edce6565b00); hash verified against that commit."
+}
