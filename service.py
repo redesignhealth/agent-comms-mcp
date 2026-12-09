@@ -7935,6 +7935,11 @@ MAX_CATALOG_CANDIDATE_ACTION_BYTES = 256 * 1024
 # offset citations, no quotes). Its own 64 KiB cap, well under a catalog candidate's.
 SITE_CATALOG_MATCH_KIND = "site_catalog_match"
 MAX_SITE_CATALOG_MATCH_ACTION_BYTES = 64 * 1024
+# BLU-133: one site agent's applied brief for one site and one catalog opportunity (five
+# site rows, typed facts and open questions, all with offset citations). The same 64 KiB cap
+# as a site match: a realistic brief is a fraction of it, and the default 16 KiB is too small.
+APPLIED_BRIEF_KIND = "applied_brief"
+MAX_APPLIED_BRIEF_ACTION_BYTES = 64 * 1024
 # Listing projection only (TECH-7720): document ``action.content`` larger than
 # this many UTF-8 bytes is elided from list responses. Deliberately its own
 # constant, not ``MAX_PROPOSAL_ACTION_BYTES`` -- that one is a submit-time
@@ -7948,8 +7953,9 @@ def max_proposal_action_bytes(kind: str | None) -> int:
     Document proposal kinds (``arcana_source_add``, ``arcana_source_revise``, and
     ``site_account_add``) are permitted up to 4 MiB to accommodate up to 1 MiB of UTF-8
     content with JSON Unicode escaping and associated action metadata (TECH-7720).
-    ``catalog_candidate`` gets 256 KiB (TECH-9214) and ``site_catalog_match``
-    64 KiB (BLU-18). All other proposal kinds retain the default 16 KiB limit.
+    ``catalog_candidate`` gets 256 KiB (TECH-9214), ``site_catalog_match``
+    64 KiB (BLU-18) and ``applied_brief`` 64 KiB (BLU-133). All other proposal
+    kinds retain the default 16 KiB limit.
     """
     if isinstance(kind, str) and kind in DOCUMENT_PROPOSAL_KINDS:
         return MAX_DOCUMENT_PROPOSAL_ACTION_BYTES
@@ -7957,6 +7963,8 @@ def max_proposal_action_bytes(kind: str | None) -> int:
         return MAX_CATALOG_CANDIDATE_ACTION_BYTES
     if kind == SITE_CATALOG_MATCH_KIND:
         return MAX_SITE_CATALOG_MATCH_ACTION_BYTES
+    if kind == APPLIED_BRIEF_KIND:
+        return MAX_APPLIED_BRIEF_ACTION_BYTES
     return MAX_PROPOSAL_ACTION_BYTES
 
 
@@ -8396,10 +8404,17 @@ def _proposal_resubmission_snapshot(hold: ProposalHold) -> tuple[Any, ...]:
 # ``catalog_candidate`` (TECH-9214) is immutable for the same reason: the reviewer
 # decides on exactly the payload that was forwarded to the catalog.
 # ``site_catalog_match`` (BLU-18) likewise: staff decide on exactly the match that
-# Arcadia received. ``site_account_add`` is immutable so its payload cannot change
+# Arcadia received. ``applied_brief`` (BLU-133) likewise: a person decides on exactly the
+# brief Arcadia received. ``site_account_add`` is immutable so its payload cannot change
 # while a reviewer has its approval page open.
 IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
-    {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND, "site_account_add"}
+    {
+        "gmail_send",
+        CATALOG_CANDIDATE_KIND,
+        SITE_CATALOG_MATCH_KIND,
+        APPLIED_BRIEF_KIND,
+        "site_account_add",
+    }
 )
 
 # TECH-8951: kinds the board never auto-approves, whatever the judge plugin
@@ -8411,18 +8426,25 @@ IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
 # re-runs the judge against the open row.
 # ``catalog_candidate`` (TECH-9214) changes the opportunity catalog, so only its
 # reviewers approve it, never a rules engine. ``site_catalog_match`` (BLU-18) is
-# decided by Arcadia staff, so the same applies.
+# decided by Arcadia staff, so the same applies, and so does ``applied_brief`` (BLU-133).
 HUMAN_APPROVAL_ONLY_PROPOSAL_KINDS: frozenset[str] = frozenset(
-    {"gmail_send", CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND, "site_account_add"}
+    {
+        "gmail_send",
+        CATALOG_CANDIDATE_KIND,
+        SITE_CATALOG_MATCH_KIND,
+        APPLIED_BRIEF_KIND,
+        "site_account_add",
+    }
 )
 
 # TECH-9214: kinds decided by an external reviewer system, not by the proposal
 # owner on the decision page. The owner's decide call is refused and the kind is
 # left out of the owner's pending queue; the external system reports its outcome
 # through the board's admin resolve tool.
-# ``site_catalog_match`` (BLU-18) is decided by Arcadia staff and resolved the same way.
+# ``site_catalog_match`` (BLU-18) is decided by Arcadia staff and resolved the same way, and
+# so is ``applied_brief`` (BLU-133).
 EXTERNALLY_RESOLVED_PROPOSAL_KINDS: frozenset[str] = frozenset(
-    {CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND}
+    {CATALOG_CANDIDATE_KIND, SITE_CATALOG_MATCH_KIND, APPLIED_BRIEF_KIND}
 )
 
 
@@ -12844,6 +12866,7 @@ __all__ = [
     "ALLOWED_DENIAL_REASONS",
     "ALLOWED_PROPOSAL_LABEL_KEYS",
     "ALLOWED_SURFACES",
+    "APPLIED_BRIEF_KIND",
     "APPROVAL_HOLD_TTL",
     "CATALOG_CANDIDATE_KIND",
     "CONVERSATION_TTL",
@@ -12855,6 +12878,7 @@ __all__ = [
     "EXTERNAL_RESOLUTION_OUTCOMES",
     "HUMAN_APPROVAL_ONLY_PROPOSAL_KINDS",
     "IMMUTABLE_PROPOSAL_KINDS",
+    "MAX_APPLIED_BRIEF_ACTION_BYTES",
     "MAX_APPROVAL_HOLDS_PER_MINUTE",
     "MAX_BYTES_PER_GET_CONVERSATION",
     "MAX_CATALOG_CANDIDATE_ACTION_BYTES",
