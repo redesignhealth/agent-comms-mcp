@@ -206,8 +206,8 @@ async def submit(
     citation rules, and current document-update support.
 
     FIRST call ``proposals_schema(kind)`` for the kind you are about to submit
-    (``catalog_candidate`` or ``site_catalog_match``): it returns the JSON Schema, its version, a
-    guide to the action fields and valid examples. Follow it exactly; a
+    (``catalog_candidate``, ``site_catalog_match`` or ``applied_brief``): it returns the
+    JSON Schema, its version, a guide to the action fields and valid examples. Follow it exactly; a
     submission that does not match is refused with 422 and a list of
     ``{path, rule}`` errors.
 
@@ -294,6 +294,23 @@ async def submit(
     ``applied`` (staff accepted) or ``rejected`` (dismissed or superseded) with
     the ``decision_note``; the reviewer is never named. ``action`` is capped at
     64 KiB.
+
+    ``kind="applied_brief"`` (BLU-133; a site agent's applied brief for ONE site and ONE
+    catalog opportunity, only for a task Arcadia sent that asks for one; checked and decided
+    by Arcadia; call ``proposals_schema`` first)::
+
+        {"target_id": "applied-brief:<site-slug>:<concept-slug>:<MARKET>",
+         "action_type": "draft", "payload": {...}}
+
+    ``payload`` carries ``schema_version``, ``request_id``, ``site_slug``, ``target_key``,
+    ``row_version`` (copied from the task), ``mode``, ``site_knowledge_as_of``, ``rows``,
+    ``facts``, ``open_questions`` and ``summary``, plus ``outside_research_as_of`` when outside
+    research was done (``proposals_schema`` is authoritative; citations are offsets into text
+    Arcadia holds, no quote field, no person names). The board checks structure only and does
+    not run the brain citation check or the health-system screen on this kind. Never
+    auto-approved, never decided by the owner, never edited in place (withdraw and resubmit).
+    ``proposals_get`` shows ``applied`` or ``rejected`` with the ``decision_note``; the reviewer
+    is never named. ``action`` is capped at 64 KiB.
 
     Cross-brain (TECH-7665, off unless the board enables it): for
     ``arcana_source_add`` and ``site_account_add``, ``action.target`` may name ANOTHER agent's
@@ -426,6 +443,9 @@ async def schema(kind: str) -> dict[str, Any]:
 
     For ``kind="site_catalog_match"`` returns the same keys with the version-1
     payload schema (the root object), a guide and one ``rank`` example.
+
+    For ``kind="applied_brief"`` returns the same keys with the version-1 payload
+    schema (the root object), a guide and one ``draft`` example.
 
     For ``kind="catalog_candidate"`` returns ``{"kind", "schema_version",
     "schema_sha256", "schema_source", "schema", "guide", "examples"}``:
