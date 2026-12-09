@@ -12,6 +12,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from providers import proposal_schemas
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA_FILE = _ROOT / "providers" / "applied_brief_payload.schema.json"
 _PIN_FILE = _ROOT / "providers" / "applied_brief_payload.schema.pin.json"
@@ -58,3 +60,37 @@ class TestSchemaCopy:
         config = tomllib.loads((_ROOT / "pyproject.toml").read_text())
         patterns = config["tool"]["setuptools"]["package-data"]["providers"]
         assert "applied_brief_payload.schema*.json" in patterns
+
+
+class TestGuide:
+    def _schema(self) -> dict[str, Any]:
+        return json.loads(_SCHEMA_FILE.read_bytes())
+
+    def test_names_every_top_level_key_and_row_key(self) -> None:
+        schema = self._schema()
+        names = set(schema["properties"]) | set(schema["properties"]["rows"]["properties"])
+        names.discard("rows")
+        for name in sorted(names):
+            assert name in proposal_schemas.APPLIED_BRIEF_GUIDE, name
+
+    def test_names_every_citation_kind(self) -> None:
+        kinds = [
+            self._schema()["$defs"][ref["$ref"].rsplit("/", 1)[1]]["properties"]["kind"]["const"]
+            for ref in self._schema()["$defs"]["Citation"]["oneOf"]
+        ]
+        assert len(kinds) == 6
+        for kind in kinds:
+            assert kind in proposal_schemas.APPLIED_BRIEF_GUIDE, kind
+
+    def test_states_the_rules_agents_must_follow(self) -> None:
+        guide = proposal_schemas.APPLIED_BRIEF_GUIDE
+        for phrase in (
+            'exactly "draft"',
+            "never a person's name",
+            "withdraw it and submit again",
+            "confirm with the site",
+            "leave the key out",
+            "never null",
+            "64 KiB",
+        ):
+            assert phrase in guide, phrase

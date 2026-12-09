@@ -24,6 +24,8 @@ SCHEMA_RESOURCE = "catalog_candidate_payload.schema.json"
 PIN_RESOURCE = "catalog_candidate_payload.schema.pin.json"
 SITE_MATCH_SCHEMA_RESOURCE = "site_catalog_match_payload.schema.json"
 SITE_MATCH_PIN_RESOURCE = "site_catalog_match_payload.schema.pin.json"
+APPLIED_BRIEF_SCHEMA_RESOURCE = "applied_brief_payload.schema.json"
+APPLIED_BRIEF_PIN_RESOURCE = "applied_brief_payload.schema.pin.json"
 
 _FACT_CHECK = [{"round": 1, "agreement_score": 85, "issues_low": 2}]
 
@@ -192,6 +194,48 @@ action fields (proposals_submit(kind="site_catalog_match", action=...)):
 - No unknown fields anywhere. action is capped at 64 KiB serialized.
 - Do not call verify_citations or add brain citations: this kind has none of the board's citation
   check. The board's health-system content screen is not applied either: this is site content.
+"""
+
+
+APPLIED_BRIEF_GUIDE = """\
+An applied_brief is a site agent's brief for ONE site and ONE catalog opportunity: only the parts
+of the generic brief that this site's own evidence changes. Submit one only for a task Arcadia
+sent you that asks for one. One proposal per site and opportunity per task. The board checks
+structure only; Arcadia checks the site, that you are that site's agent, the request and every
+citation, and a person decides in Arcadia. It is never auto-approved. A submission that breaks any
+rule below is refused at submit with 422 and a list of {path, rule} errors; nothing is stored.
+Arcadia may still refuse it; then proposals_get shows rejected, with Arcadia's code and errors.
+
+action fields (proposals_submit(kind="applied_brief", action=...)):
+- action_type: exactly "draft".
+- target_id: "applied-brief:<site-slug>:<concept-slug>:<MARKET>". Slugs are lowercase words joined
+  by single hyphens; <MARKET> is exactly two capital letters, such as DE. It must match the
+  payload's site_slug and target_key.
+- payload (required): the schema's root object (schema_version 1). Copy request_id, site_slug,
+  target_key ("pair:<concept-slug>:<MARKET>") and row_version from the task. Do not invent them.
+- mode: "first_draft"; "update" (send only what new site knowledge changes); "revision" (after a
+  reviewer's note). site_knowledge_as_of (date-time) is always required. outside_research_as_of
+  (YYYY-MM-DD) only when outside research was done in this draft: otherwise leave the key out. null
+  is refused. summary: at most 400 characters.
+- rows: include a row only when the site's evidence changes it. Leave a row out to keep the generic
+  text. Each row is {text, citations}. The keys: stated_priority (what the site says it wants),
+  problem_in_site_words (the problem as the site describes it), site_data (the site's own data on
+  it), readiness (what the site has or lacks to adopt it), site_baseline (where the site stands
+  today).
+- facts: up to 12 typed site facts {type, statement, citations, value optional}. You state facts.
+  You never move a rating and never compute sizing: Arcadia does that.
+- open_questions: up to 12. Required thinking, not filler. Ask one for each thing you could not
+  ground. Give the row (affects_row) and rating (affects_rating) it affects, why_it_matters, and
+  role_to_ask: a role, never a person's name. Set rank 1 on the question whose answer would change
+  the brief most.
+- Citations. Site evidence is cited exactly as for a site_catalog_match: interview_answer,
+  site_document, assessment_score, catalog_row. Use arcana_source {source_id, start, length} for
+  something found in the site's Arcana knowledge. Use external {url, title, retrieved_on, tier} for
+  an outside source; tier is "structured_data" or "public_web". The site's own word wins a conflict.
+  A fact supported only by external citations is shown as "confirm with the site".
+- No person's name in any free text. Optional keys are left out, never null. No unknown fields.
+  action is capped at 64 KiB serialized.
+- It cannot be edited after submitting. To change it, withdraw it and submit again.
 """
 
 
