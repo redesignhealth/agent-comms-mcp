@@ -1,6 +1,6 @@
 """What an agent must follow to submit a proposal of a given kind (TECH-9214).
 
-``proposals_schema(kind)`` returns this. Two kinds have a schema, each with a short guide:
+``proposals_schema(kind)`` returns this. Three kinds have a schema, each with a short guide:
 
 * ``catalog_candidate``: the vendored copy of Arcadia's payload JSON Schema (version 7). The
   file is byte-identical to the copy the approvals service validates against and forwards with;
@@ -10,6 +10,8 @@
 * ``site_catalog_match`` (BLU-18, version 1): a provisional local copy authored from the spec.
   Its pin has ``commit: null`` and the tests pin the file to its own sha256 only, until
   Arcadia publishes its file. The structure check at submit lives in the approvals plugin.
+* ``applied_brief`` (BLU-133, version 1): the vendored copy of Arcadia's payload schema, pinned
+  the same way as the site match (``applied_brief_payload.schema.pin.json``).
 """
 
 from __future__ import annotations
@@ -569,6 +571,67 @@ def _site_match_example() -> dict[str, Any]:
     }
 
 
+def _applied_brief_example() -> dict[str, Any]:
+    """A first draft that changes three of the five rows (the other two keep the generic text)."""
+    answer = {"kind": "interview_answer", "review_id": "rev-0192", "start": 0, "length": 120}
+    document = {"kind": "site_document", "document_id": "doc-0457", "start": 4410, "length": 58}
+    arcana = {"kind": "arcana_source", "source_id": "src-0031", "start": 10, "length": 40}
+    external = {
+        "kind": "external",
+        "url": "https://example.org/reports/discharge-delays",
+        "title": "A public report on discharge delays",
+        "retrieved_on": "2026-12-07",
+        "tier": "public_web",
+    }
+    return {
+        "action_type": "draft",
+        "target_id": "applied-brief:example-health-system:discharge-coordination:DE",
+        "payload": {
+            "schema_version": 1,
+            "request_id": "6f1b7c52-0a43-4f0e-9a55-3c2f4d9a1b10",
+            "site_slug": "example-health-system",
+            "target_key": "pair:discharge-coordination:DE",
+            "row_version": 3,
+            "mode": "first_draft",
+            "site_knowledge_as_of": "2026-12-08T14:30:00Z",
+            "outside_research_as_of": "2026-12-07",
+            "rows": {
+                "stated_priority": {
+                    "text": "The Chief Nursing Officer ranks faster discharge to rehab first.",
+                    "citations": [answer],
+                },
+                "site_data": {
+                    "text": "The bed-days report shows 2.7 delayed-discharge days per case.",
+                    "citations": [document, external],
+                },
+                "readiness": {
+                    "text": "A legacy discharge tool is in place, so the work is integration.",
+                    "citations": [document, arcana],
+                },
+            },
+            "facts": [
+                {
+                    "type": "incumbent_tool",
+                    "statement": "Discharge planning runs in a legacy tool.",
+                    "citations": [document, arcana],
+                    "value": "LegacyPlan",
+                }
+            ],
+            "open_questions": [
+                {
+                    "question": "Who owns the discharge lounge budget?",
+                    "affects_row": "sponsor",
+                    "affects_rating": "uptake",
+                    "why_it_matters": "A budget owner changes the next step.",
+                    "role_to_ask": "Chief Nursing Officer",
+                    "rank": 1,
+                }
+            ],
+            "summary": "This site already has a discharge tool, so the work is integration.",
+        },
+    }
+
+
 def _read_json(name: str) -> dict[str, Any]:
     loaded = json.loads((resources.files("providers") / name).read_text(encoding="utf-8"))
     assert isinstance(loaded, dict)
@@ -624,9 +687,24 @@ def site_catalog_match_schema() -> dict[str, Any]:
     }
 
 
+def applied_brief_schema() -> dict[str, Any]:
+    pin = _read_json(APPLIED_BRIEF_PIN_RESOURCE)
+    schema = _read_json(APPLIED_BRIEF_SCHEMA_RESOURCE)
+    return {
+        "kind": "applied_brief",
+        "schema_version": pin["schema_version"],
+        "schema_sha256": canonical_sha256(schema),
+        "schema_source": {"repo": pin["repo"], "path": pin["path"], "commit": pin["commit"]},
+        "schema": schema,
+        "guide": APPLIED_BRIEF_GUIDE,
+        "examples": {"draft": _applied_brief_example()},
+    }
+
+
 SCHEMAS = {
     "catalog_candidate": catalog_candidate_schema,
     "site_catalog_match": site_catalog_match_schema,
+    "applied_brief": applied_brief_schema,
 }
 
 

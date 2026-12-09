@@ -6,13 +6,20 @@ to digests written down here, so the copy can only change on purpose.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import tomllib
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
+
+import pytest
+from fastmcp import Client
+from jsonschema import Draft202012Validator
 
 from providers import proposal_schemas
+from tests.test_proposal_schema_tool import _ENV_PATCH, _OIDC_PATCH, _import_main, _token
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA_FILE = _ROOT / "providers" / "applied_brief_payload.schema.json"
@@ -94,3 +101,95 @@ class TestGuide:
             "64 KiB",
         ):
             assert phrase in guide, phrase
+
+
+def _built() -> dict[str, Any]:
+    out = proposal_schemas.schema_for_kind("applied_brief")
+    assert out is not None
+    return out
+
+
+def _payload() -> dict[str, Any]:
+    return copy.deepcopy(_built()["examples"]["draft"]["payload"])
+
+
+def _errors(payload: dict[str, Any]) -> list[str]:
+    validator = Draft202012Validator(_built()["schema"])
+    return [e.message for e in validator.iter_errors(payload)]
+
+
+@pytest.fixture
+def main() -> Any:
+    return _import_main()
+
+
+class TestTool:
+    async def test_returns_the_schema_guide_and_example(self, main: Any) -> None:
+        with (
+            _OIDC_PATCH,
+            _ENV_PATCH,
+            patch("main.get_access_token", return_value=_token()),
+            patch("providers.proposals.get_access_token", return_value=_token()),
+        ):
+            async with Client(main.mcp) as client:
+                out = (await client.call_tool("proposals_schema", {"kind": "applied_brief"})).data
+        assert out["kind"] == "applied_brief"
+        assert out["schema_version"] == 1 == out["schema"]["x-schema-version"]
+        assert out["schema_sha256"] == proposal_schemas.canonical_sha256(out["schema"])
+        assert out["schema_source"]["commit"] == _pin()["commit"]
+        assert out["guide"] == proposal_schemas.APPLIED_BRIEF_GUIDE
+        assert set(out["examples"]) == {"draft"}
+
+
+class TestExample:
+    def test_example_is_valid(self) -> None:
+        Draft202012Validator.check_schema(_built()["schema"])
+        assert _errors(_payload()) == []
+
+    def test_example_action_shape(self) -> None:
+        action = _built()["examples"]["draft"]
+        payload = action["payload"]
+        assert set(action) == {"action_type", "target_id", "payload"}
+        assert action["action_type"] == "draft"
+        concept_and_market = payload["target_key"].removeprefix("pair:")
+        assert action["target_id"] == f"applied-brief:{payload['site_slug']}:{concept_and_market}"
+
+    def test_example_is_far_below_the_action_cap(self) -> None:
+        assert len(json.dumps(_built()["examples"]["draft"])) < 8 * 1024
+
+
+class TestRules:
+    def test_an_unknown_row_key_is_refused(self) -> None:
+        payload = _payload()
+        payload["rows"]["name"] = payload["rows"]["readiness"]
+        assert _errors(payload)
+
+    def test_a_null_outside_research_date_is_refused(self) -> None:
+        payload = _payload()
+        payload["outside_research_as_of"] = None
+        assert _errors(payload)
+
+    def test_the_outside_research_date_may_be_left_out(self) -> None:
+        payload = _payload()
+        del payload["outside_research_as_of"]
+        assert _errors(payload) == []
+
+    def test_a_quote_field_is_refused(self) -> None:
+        payload = _payload()
+        payload["facts"][0]["citations"][0]["quote"] = "words"
+        assert _errors(payload)
+
+    def test_a_fact_needs_a_citation(self) -> None:
+        payload = _payload()
+        payload["facts"][0]["citations"] = []
+        assert _errors(payload)
+
+    def test_an_external_citation_needs_a_known_tier(self) -> None:
+        payload = _payload()
+        payload["rows"]["site_data"]["citations"][1]["tier"] = "blog"
+        assert _errors(payload)
+
+    def test_a_question_rank_must_be_at_least_one(self) -> None:
+        payload = _payload()
+        payload["open_questions"][0]["rank"] = 0
+        assert _errors(payload)
