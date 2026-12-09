@@ -1,0 +1,195 @@
+{
+  "$defs": {
+    "AssessmentScoreCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "assessment_score"
+        },
+        "run_seq": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "sub_capability": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "run_seq",
+        "capability",
+        "sub_capability"
+      ],
+      "type": "object"
+    },
+    "CatalogRowCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "catalog_row"
+        },
+        "target_key": {
+          "maxLength": 150,
+          "pattern": "^pair:[a-z0-9]+(-[a-z0-9]+)*:[A-Z]{2}$",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "target_key",
+        "version",
+        "field"
+      ],
+      "type": "object"
+    },
+    "Citation": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/InterviewAnswerCitation"
+        },
+        {
+          "$ref": "#/$defs/SiteDocumentCitation"
+        },
+        {
+          "$ref": "#/$defs/AssessmentScoreCitation"
+        },
+        {
+          "$ref": "#/$defs/CatalogRowCitation"
+        }
+      ]
+    },
+    "InterviewAnswerCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "interview_answer"
+        },
+        "length": {
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "review_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "start": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "review_id",
+        "start",
+        "length"
+      ],
+      "type": "object"
+    },
+    "SiteDocumentCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "site_document"
+        },
+        "length": {
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "document_id",
+        "start",
+        "length"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "action.payload of an applied_brief proposal (the site-specific parts of the generic brief for one accepted site-to-catalog match). Structure only: Arcadia checks the site, the agent, the request and every citation. No quote field and no person names.",
+  "properties": {
+    "mode": {
+      "enum": [
+        "first_draft",
+        "update",
+        "revision"
+      ]
+    },
+    "outside_research_as_of": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "request_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    },
+    "row_version": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "site_knowledge_as_of": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "type": "string"
+    },
+    "site_slug": {
+      "maxLength": 100,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 400,
+      "minLength": 1,
+      "type": "string"
+    },
+    "target_key": {
+      "maxLength": 150,
+      "pattern": "^pair:[a-z0-9]+(-[a-z0-9]+)*:[A-Z]{2}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "site_slug",
+    "target_key",
+    "row_version",
+    "mode",
+    "site_knowledge_as_of",
+    "summary"
+  ],
+  "title": "AppliedBriefPayload",
+  "type": "object",
+  "x-schema-version": 1
+}
