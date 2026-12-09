@@ -245,9 +245,9 @@ stores `note` as `decision_note` and `{code, errors}` as the structured
 kind the owner decides is 404 `unknown_proposal`; a proposal that is not pending
 (withdrawn, decided otherwise) is 409 `already_decided`; a bad body is 400
 `invalid_request`. A `catalog_candidate` proposal
-(TECH-9214, proposals to the opportunity catalog) and a `site_catalog_match` proposal (BLU-18, one site's catalog match; the board runs neither the brain citation check nor the health-system screen on it) are never auto-approved by the
+(TECH-9214, proposals to the opportunity catalog), a `site_catalog_match` proposal (BLU-18, one site's catalog match; the board runs neither the brain citation check nor the health-system screen on it) and an `applied_brief` proposal (BLU-133, one site agent's applied brief for one site and one catalog opportunity; same treatment) are never auto-approved by the
 board whatever the judge says, never edited in place by a resubmission, capped
-at 256 KiB (`catalog_candidate`) or 64 KiB (`site_catalog_match`), refused by `/decide` (400) and left out of `GET /proposals/pending`:
+at 256 KiB (`catalog_candidate`) or 64 KiB (`site_catalog_match` and `applied_brief`), refused by `/decide` (400) and left out of `GET /proposals/pending`:
 their reviewers are external, not the owner. See docs/DESIGN.md's "The
 proposal submission pipeline" section for the create-time dedup key,
 per-bot rate limit, pluggable auto-approval judge, and the full
