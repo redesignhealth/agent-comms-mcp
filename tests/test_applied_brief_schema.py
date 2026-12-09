@@ -193,3 +193,19 @@ class TestRules:
         payload = _payload()
         payload["open_questions"][0]["rank"] = 0
         assert _errors(payload)
+
+
+class TestToolDescriptions:
+    async def test_submit_and_schema_tools_describe_the_kind(self, main: Any) -> None:
+        with (
+            _OIDC_PATCH,
+            _ENV_PATCH,
+            patch("main.get_access_token", return_value=_token()),
+            patch("providers.proposals.get_access_token", return_value=_token()),
+        ):
+            async with Client(main.mcp) as client:
+                tools = {t.name: t.description or "" for t in await client.list_tools()}
+        for name in ("proposals_submit", "proposals_schema"):
+            assert 'kind="applied_brief"' in tools[name], name
+        assert '"action_type": "draft"' in tools["proposals_submit"]
+        assert "applied-brief:<site-slug>:<concept-slug>:<MARKET>" in tools["proposals_submit"]
