@@ -2,6 +2,7 @@
 
 * Never auto-approved, whatever the judge plugin returns; never decided by the owner.
 * An open row is never edited in place by a resubmission.
+* ``action`` is capped at 64 KiB, not the 16 KiB default.
 
 The board checks no structure for this kind here, so the action below is a stand-in.
 """
@@ -12,17 +13,29 @@ import copy
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
+from unittest.mock import patch
 
+import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from starlette.applications import Starlette
+from starlette.routing import Route
 
+import plugins
 import service
-from exceptions import ProposalDecisionValidationError
+from exceptions import ProposalDecisionValidationError, ProposalImmutableError
 from models import ProposalHold
 from plugins import ProposalVerdict
 from tests.proposal_judge_fakes import FakeProposalJudge
+from tests.test_proposal_endpoint import (
+    _ENV_PATCH,
+    _OIDC_PATCH,
+    _agent_jwt_token,
+    _FakeAuthProvider,
+    _import_main,
+)
 
 pytestmark = pytest.mark.usefixtures("_migrated_schema")
 
@@ -131,3 +144,86 @@ class TestNeverAutoApproved:
         )
         pending = await service.list_pending_proposal_holds(session, owner_sub=_OWNER)
         assert [p["proposal_id"] for p in pending["proposals"]] == [other["proposal_id"]]
+
+
+class TestImmutable:
+    async def test_identical_resubmission_returns_the_same_row(self, session: AsyncSession) -> None:
+        first = await _submit(session)
+        second = await _submit(session)
+        assert second["proposal_id"] == first["proposal_id"]
+        assert len(await _rows(session)) == 1
+
+    async def test_changed_resubmission_is_refused(self, session: AsyncSession) -> None:
+        await _submit(session)
+        changed = copy.deepcopy(_ACTION)
+        changed["payload"]["summary"] = "A different summary."
+        with pytest.raises(ProposalImmutableError):
+            await _submit(session, action=changed)
+        assert (await _rows(session))[0].action == _ACTION
+
+    async def test_another_site_is_a_separate_proposal(self, session: AsyncSession) -> None:
+        other = copy.deepcopy(_ACTION)
+        other["target_id"] = "applied-brief:other-health-system:discharge-coordination:DE"
+        first = await _submit(session)
+        second = await _submit(session, action=other)
+        assert second["proposal_id"] != first["proposal_id"]
+        assert [r.status for r in await _rows(session)] == ["pending", "pending"]
+
+
+@pytest.fixture
+def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@pytest_asyncio.fixture
+async def client(
+    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[httpx.AsyncClient]:
+    main = _import_main()
+    monkeypatch.setattr(plugins, "get_proposal_judge", lambda: FakeProposalJudge())
+    fake_provider = _FakeAuthProvider()
+    app = Starlette(routes=[Route("/proposals", main.submit_proposal, methods=["POST"])])
+    with (
+        _OIDC_PATCH,
+        _ENV_PATCH,
+        patch.object(main, "_auth_provider", fake_provider),
+        patch.object(main, "_okta_provider", fake_provider.server),
+        patch("main.get_session_factory", return_value=session_factory),
+    ):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
+            fake_provider.tokens["bot"] = _agent_jwt_token(
+                _BOT, scopes=["comms:proposals:write"], owner_sub=_OWNER
+            )
+            yield http_client
+
+
+async def _post(client: httpx.AsyncClient, padding: int) -> httpx.Response:
+    action = copy.deepcopy(_ACTION)
+    action["payload"]["summary"] = "x" * padding
+    body = {
+        "kind": _KIND,
+        "action": action,
+        "rationale": "an applied brief for the site",
+        "confidence": "medium",
+        "importance": "medium",
+        "impact": "medium",
+    }
+    return await client.post("/proposals", json=body, headers={"Authorization": "Bearer bot"})
+
+
+class TestActionCapOnSubmit:
+    async def test_between_16_and_64_kib_is_accepted(
+        self, client: httpx.AsyncClient, session: AsyncSession
+    ) -> None:
+        resp = await _post(client, 32 * 1024)
+        assert resp.status_code == 200
+        assert [r.kind for r in await _rows(session)] == [_KIND]
+
+    async def test_over_64_kib_is_422_and_stores_nothing(
+        self, client: httpx.AsyncClient, session: AsyncSession
+    ) -> None:
+        resp = await _post(client, 64 * 1024)
+        assert resp.status_code == 422
+        assert "exceeds 65536 bytes" in resp.json()["detail"]
+        assert await _rows(session) == []
