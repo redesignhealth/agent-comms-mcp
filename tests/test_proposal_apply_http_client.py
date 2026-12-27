@@ -757,7 +757,7 @@ class TestTailnetProxyRouting:
 
         tsnet_req = client.build_request(
             "POST",
-            "https://comms-approvals.drum-mackarel.ts.net/actions/proposals/apply",
+            "https://comms-approvals.example.ts.net/actions/proposals/apply",
         )
         tsnet_transport = client._transport_for_url(tsnet_req.url)
         # Transport for *.ts.net must be the proxy transport, not client._transport
@@ -784,7 +784,7 @@ class TestTailnetProxyRouting:
         server = await asyncio.start_server(handle, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
         monkeypatch.setenv(TAILNET_HTTP_PROXY_ENV_VAR, f"http://127.0.0.1:{port}")
-        sni_host = "approvals-peer.drum-mackarel.ts.net"
+        sni_host = "approvals-peer.example.ts.net"
         client = proposal_apply_http_client._build_apply_client(5.0, sni_host)
         assert client.follow_redirects is False
 
@@ -803,11 +803,9 @@ class TestTailnetProxyRouting:
 
             # *.ts.net routes through CONNECT proxy
             with pytest.raises(httpx.ProxyError):
-                await client.post(
-                    "https://comms-approvals.drum-mackarel.ts.net/actions/proposals/apply"
-                )
+                await client.post("https://comms-approvals.example.ts.net/actions/proposals/apply")
 
-        assert connects == ["CONNECT comms-approvals.drum-mackarel.ts.net:443 HTTP/1.1"]
+        assert connects == ["CONNECT comms-approvals.example.ts.net:443 HTTP/1.1"]
         assert (sni_host, sni_host) in seen
 
     async def test_apply_proposal_with_proxy_failure_disposition(
@@ -825,7 +823,7 @@ class TestTailnetProxyRouting:
         _set_required_env(monkeypatch)
         monkeypatch.setenv(
             proposal_apply_http_client.PROPOSAL_APPLY_URL_ENV_VAR,
-            "https://comms-approvals.drum-mackarel.ts.net/actions",
+            "https://comms-approvals.example.ts.net/actions",
         )
         monkeypatch.setenv(TAILNET_HTTP_PROXY_ENV_VAR, f"http://127.0.0.1:{port}")
 
