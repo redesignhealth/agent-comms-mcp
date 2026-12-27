@@ -2,7 +2,7 @@
 
 A tracked file must not name a real tailnet host, a 12-digit account id, or a
 secret parameter path, because each one describes the private deployment. The
-allowed form is a placeholder: `<board-host>`, `<agents-host>`, `<tailnet>`,
+allowed form is a placeholder: `<dev-board-host>`, `<prod-agents-host>`, `<tailnet>`,
 `example.ts.net`.
 """
 
