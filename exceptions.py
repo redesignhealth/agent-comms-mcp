@@ -257,6 +257,17 @@ class HoldAlreadyDecidedError(Exception):
         super().__init__(f"hold is no longer decidable (status={status!r})")
 
 
+class DelegatedDecisionRefusedError(Exception):
+    """``POST /proposals/{hold_id}/decide-delegated`` refused a decision after
+    the owner check passed (TECH-11295): ``code`` is ``kind_not_delegable``
+    (HTTP 400) or ``content_changed`` (HTTP 409). Carries no content, digest or
+    kind: the response body is just the code."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
 class ProposalDecisionValidationError(ValueError):
     """Validation error for proposal decision_note or decision_reason_code (HTTP 400)."""
 
