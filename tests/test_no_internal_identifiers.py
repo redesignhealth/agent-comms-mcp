@@ -1,0 +1,106 @@
+"""Guard against real internal identifiers leaking into this public repository.
+
+A tracked file must not name a real tailnet host, a 12-digit account id, or a
+secret parameter path, because each one describes the private deployment. The
+allowed form is a placeholder: `<dev-board-host>`, `<prod-agents-host>`, `<tailnet>`,
+`example.ts.net`.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+SERVICE_ROOT = Path(__file__).parent.parent
+
+_TAILNET_HOST = re.compile(r"[\w<>.-]+\.ts\.net")
+_ACCOUNT_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
+# A parameter-store path with an environment segment, for example /app/dev/ADMIN_TOKEN.
+_SECRET_PARAM_PATH = re.compile(r"(?<![\w/.])/[\w-]+/(?:dev|prod|staging)/[A-Z][A-Z0-9_]+")
+
+ALLOWED_TAILNET_LABELS = frozenset({"example", "<tailnet>"})
+
+# Paths whose matches are synthetic fixtures, a non-secret documentation path,
+# or this scanner's own pattern. A path entry silences every match in that
+# file, so add one only with a reason that rules out a real host, id, or path.
+ALLOWLIST: dict[str, str] = {
+    "tests/test_no_internal_identifiers.py": "holds synthetic examples for its own self-checks",
+    "tests/test_wake_targets.py": "hostname edge cases (a.ts.net, evil-example.ts.net)",
+    "tests/test_admin_gate.py": "12-digit run inside a synthetic UUID fixture",
+    "tests/test_agent_profile_immutable.py": "12-digit run inside a synthetic UUID fixture",
+    "tests/test_scopes.py": "12-digit runs inside synthetic UUID fixtures",
+}
+
+
+def _scan(text: str) -> list[str]:
+    findings: list[str] = []
+    for match in _TAILNET_HOST.finditer(text):
+        host = match.group(0)
+        if host.split(".")[-3] not in ALLOWED_TAILNET_LABELS:
+            findings.append(f"non-placeholder tailnet host: {host}")
+    for match in _ACCOUNT_ID.finditer(text):
+        if match.group(0).strip("0"):
+            findings.append(f"12-digit account id: {match.group(0)}")
+    for match in _SECRET_PARAM_PATH.finditer(text):
+        findings.append(f"secret parameter path: {match.group(0)}")
+    return findings
+
+
+def _tracked_files() -> list[str]:
+    result = subprocess.run(
+        ["git", "ls-files"],
+        cwd=SERVICE_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.splitlines()
+
+
+def _read_text(name: str) -> str | None:
+    data = (SERVICE_ROOT / name).read_bytes()
+    if b"\x00" in data:  # binary
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def test_scan_flags_internal_host() -> None:
+    assert _scan("https://x.corp-net.ts.net") == ["non-placeholder tailnet host: x.corp-net.ts.net"]
+
+
+def test_scan_accepts_placeholder_host() -> None:
+    assert _scan("https://a.example.ts.net") == []
+    assert _scan("https://wake.<tailnet>.ts.net") == []
+
+
+def test_scan_flags_account_id() -> None:
+    assert _scan("123456789012") == ["12-digit account id: 123456789012"]
+    assert _scan("000000000000") == []
+
+
+def test_scan_flags_secret_parameter_path() -> None:
+    assert _scan("/app/dev/ADMIN_TOKEN") == ["secret parameter path: /app/dev/ADMIN_TOKEN"]
+    assert _scan("see docs/dev/notes.md") == []
+
+
+def test_no_internal_identifiers_in_tracked_files() -> None:
+    offenders: list[str] = []
+    for name in _tracked_files():
+        if name == "uv.lock" or name in ALLOWLIST:
+            continue
+        text = _read_text(name)
+        if text is None:
+            continue
+        offenders += [f"{name}: {finding}" for finding in _scan(text)]
+    assert offenders == []
+
+
+def test_allowlist_entries_are_live() -> None:
+    for name, reason in ALLOWLIST.items():
+        assert (SERVICE_ROOT / name).is_file(), f"allowlisted path is missing: {name} ({reason})"
+        text = _read_text(name)
+        assert text is not None and _scan(text), f"allowlist entry matches nothing: {name}"

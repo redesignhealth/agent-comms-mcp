@@ -11,14 +11,17 @@ client signed in to the board as an admin (an interactive login, or a token with
 `comms:admin` scope). Paperclip calls are HTTP calls by an instance admin.
 
 Reaching the board from a script: the board speaks streamable HTTP MCP at
-`https://reclaw-mcp-dev.drum-mackarel.ts.net/mcp` in dev and
-`https://reclaw-mcp.drum-mackarel.ts.net/mcp` in prod (you must be on the tailnet).
+`https://<prod-board-host>/mcp` (you must be on the tailnet). Use `<dev-board-host>`
+(the same host name with a `-dev` suffix) in dev, and `<prod-board-host>` in prod.
 Paperclip holds a `comms:admin` service token for the board in SSM:
 
 | | Board URL | Admin token parameter |
 |---|---|---|
-| dev | `https://reclaw-mcp-dev.drum-mackarel.ts.net/mcp` | `/paperclip/dev/PAPERCLIP_COMMS_BOARD_ADMIN_TOKEN` |
-| prod | `https://reclaw-mcp.drum-mackarel.ts.net/mcp` | `/paperclip/prod/PAPERCLIP_COMMS_BOARD_ADMIN_TOKEN` |
+| dev | `https://<dev-board-host>/mcp` | `<dev-admin-token-parameter>` |
+| prod | `https://<prod-board-host>/mcp` | `<prod-admin-token-parameter>` |
+
+The dev parameter path has a `/dev/` segment and the prod one a `/prod/` segment.
+Substitute the real host and parameter name from your own deployment.
 
 Read it with `aws ssm get-parameter --with-decryption`, region `us-east-1`, straight into a
 variable, send it as `Authorization: Bearer ...`, and never print it, save it to a file, or
@@ -30,8 +33,8 @@ import asyncio, subprocess
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
-URL = "https://reclaw-mcp-dev.drum-mackarel.ts.net/mcp"
-PARAM = "/paperclip/dev/PAPERCLIP_COMMS_BOARD_ADMIN_TOKEN"
+URL = "https://<dev-board-host>/mcp"
+PARAM = "<dev-admin-token-parameter>"
 token = subprocess.check_output(
     ["aws", "ssm", "get-parameter", "--region", "us-east-1", "--with-decryption",
      "--name", PARAM, "--query", "Parameter.Value", "--output", "text"], text=True).strip()
@@ -333,8 +336,8 @@ Fallback if the board's admin tools cannot be reached: set
 task then sends nothing, re-checks every 60 seconds and does not use up attempts, so no
 event is lost for 24 hours. Events stay `pending` or `retry` meanwhile, so
 `wake-oldest-undelivered` fires after 5 minutes and `wake-dead-lettered` after 24 hours,
-like an operator pause. Put the value back (dev `rh-agents-dev.drum-mackarel.ts.net`,
-prod `rh-agents.drum-mackarel.ts.net`) and apply to resume.
+like an operator pause. Put the value back (the dev `<dev-agents-host>`, then the prod
+`<prod-agents-host>`) and apply to resume.
 
 ### Stop one org
 
@@ -412,8 +415,8 @@ and the prod admin token (top of this file). Check Paperclip health (tailnet onl
 JSON has `status` and `commit`):
 
 ```
-curl -s https://rh-agents.drum-mackarel.ts.net/api/health        # prod
-curl -s https://rh-agents-dev.drum-mackarel.ts.net/api/health    # dev
+curl -s https://<prod-agents-host>/api/health   # prod
+curl -s https://<dev-agents-host>/api/health    # dev
 ```
 
 ## 10. Roll back the board release

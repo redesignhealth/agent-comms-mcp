@@ -38,7 +38,7 @@ from tests.test_proposal_apply_http_client import _ctx
 def _set_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
         PROPOSAL_APPLY_URL_ENV_VAR,
-        "https://comms-approvals.drum-mackarel.ts.net/actions",
+        "https://comms-approvals.example.ts.net/actions",
     )
     monkeypatch.setenv(PROPOSAL_APPLY_TOKEN_ENV_VAR, "test-token")
     monkeypatch.setenv(TAILNET_HTTP_PROXY_ENV_VAR, "http://127.0.0.1:1055")
