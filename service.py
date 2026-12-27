@@ -8406,7 +8406,8 @@ def _proposal_resubmission_snapshot(hold: ProposalHold) -> tuple[Any, ...]:
 # ``site_catalog_match`` (BLU-18) likewise: staff decide on exactly the match that
 # Arcadia received. ``applied_brief`` (BLU-133) likewise: a person decides on exactly the
 # brief Arcadia received. ``site_account_add`` is immutable so its payload cannot change
-# while a reviewer has its approval page open.
+# while a reviewer has its approval page open. ``update_agent_profile`` likewise: the
+# reviewer decides on exactly the description that was submitted.
 IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
     {
         "gmail_send",
@@ -8414,6 +8415,7 @@ IMMUTABLE_PROPOSAL_KINDS: frozenset[str] = frozenset(
         SITE_CATALOG_MATCH_KIND,
         APPLIED_BRIEF_KIND,
         "site_account_add",
+        "update_agent_profile",
     }
 )
 
