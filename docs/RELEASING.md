@@ -2,11 +2,11 @@
 
 ## Prerequisites
 
-- Write access to `redesignhealth/agent-comms-mcp`
+- Write access to this repository
 - PyPI trusted publisher configured (already done — `publish.yml`, env `pypi`)
 - GitHub `production` environment configured on the repo with required reviewers
   (gates the `deploy-prod` job — without it, prod deploys are unreviewed)
-- IAM roles configured on RH's private infra side, trusting only this repo's own
+- IAM roles configured on the operator's private infra side, trusting only this repo's own
   CI (see `deploy.yml`'s header comment for the trust split) -- these are already
   set up; no action needed here.
 - **This repo builds and publishes container images only.** `deploy.yml` pushes
@@ -49,8 +49,7 @@
    **Target** to the version-bump commit SHA.
    **Do not check "Set as a pre-release"** — pre-releases skip `deploy.yml`.
 
-5. **Verify both triggered workflows** pass at:
-   `https://github.com/redesignhealth/agent-comms-mcp/actions`
+5. **Verify both triggered workflows** pass on the repository's Actions page:
    - `publish.yml` — publishes the Python wheel to PyPI
    - `deploy.yml` — builds the Docker image and pushes it to dev ECR, then promotes to prod ECR
      (the `deploy-prod` job requires approval from a `production` environment reviewer). This

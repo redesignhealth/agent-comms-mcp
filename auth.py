@@ -17,7 +17,7 @@ Programmatic callers (agents, services, CI jobs):
     ``AGENT_JWT_SECRET``). Every configured verifier is wrapped in
     ``_NormalizingVerifier``, which enforces the normalized-claims contract
     (``iss``/``sub``/``scopes``, optional ``owner_sub`` — see that class's
-    docstring and ``docs/TECH-5389-APPROVAL-PIPELINE.md`` §15.3). Plugin and
+    docstring and ``docs/APPROVAL-PIPELINE.md`` §15.3). Plugin and
     default verifiers share downstream identity/scope semantics, while the
     server-stamped provenance remains distinct. Both humans and machines POST
     to the same ``/mcp`` endpoint.
@@ -325,7 +325,7 @@ def build_okta_provider() -> OktaOIDCProxy:
 
 # --- Pluggable agent-token verification (AGENT_TOKEN_VERIFIERS) ------------
 #
-# See docs/TECH-5389-APPROVAL-PIPELINE.md §15.2-15.3 for the full design and
+# See docs/APPROVAL-PIPELINE.md §15.2-15.3 for the full design and
 # rationale. Summary: a consumer with its own credential system (opaque key
 # exchange, a private bot-identity service, ...) can compose its own
 # ``TokenVerifier`` alongside or instead of this repo's default agent-jwt
@@ -368,7 +368,7 @@ def _normalized_claims_violation(claims: dict[str, Any]) -> str | None:
     """Return a short violation code if ``claims`` breaks the
     normalized-claims contract, else ``None``.
 
-    Contract (docs/TECH-5389-APPROVAL-PIPELINE.md §15.3): ``iss`` must equal
+    Contract (docs/APPROVAL-PIPELINE.md §15.3): ``iss`` must equal
     ``identity.AGENT_JWT_ISSUER``; ``sub`` must be a non-empty ``str``
     instance and pass ``identity.validate_sub_shape``; ``scopes`` must be a
     ``list`` whose elements are all ``str``. ``owner_sub`` is optional and

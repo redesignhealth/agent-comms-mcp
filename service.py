@@ -2738,7 +2738,8 @@ _CORP_LOCAL_PART_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$")
 
 
 def normalize_corp_email(email: str) -> str:
-    """Validate and canonicalize a corporate redesignhealth.com email address."""
+    """Validate and canonicalize an email address on the operator's corporate
+    domain (currently hard-coded below)."""
     if not isinstance(email, str):
         raise TypeError("email must be a string")
     cleaned = email.strip().lower()
@@ -5390,7 +5391,7 @@ async def _fetch_boundary_participants(
             # same comparator. NOTE (Argus round-4 catch): this does NOT
             # match get_hold_conversation_participants/get_conversation
             # below, which query without a COLLATE pin -- see
-            # TECH-5389-APPROVAL-PIPELINE.md's participants section.
+            # APPROVAL-PIPELINE.md's participants section.
             .order_by(Agent.sub.collate("C"))
         )
     ).all()
@@ -8802,7 +8803,7 @@ async def create_proposal(
     ``judge`` is the caller-injected ``plugins.ProposalJudge`` (resolved by
     the caller via ``plugins.get_proposal_judge()``, same injection style
     ``post_message``'s ``risk_scorer``/``auto_approver``/``notifier``/
-    ``docs_verifier`` already use) that owns every RH-specific (or
+    ``docs_verifier`` already use) that owns every operator-specific (or
     deployment-specific) piece of this pipeline: admission + priority
     (``classify``), the target's current-state digest (``fingerprint``),
     the auto-approval verdict (``judge``), and the external write
@@ -9592,7 +9593,7 @@ def proposal_owner_email(owner_sub: str) -> str | None:
     """The proposal owner's email (TECH-8951), or ``None`` when unknown.
 
     ``owner_sub`` already IS the owner's email whenever a human can decide the
-    proposal: the RH agent verifier sets the token's ``owner_sub`` claim to
+    proposal: the operator's agent verifier sets the token's ``owner_sub`` claim to
     the ownership registry's ``owner_email``, ``mint_token --owner-email``
     does the same, and ``decide_proposal`` only accepts an approver whose
     Okta identity (``email`` claim) equals ``owner_sub``. A non-email
@@ -10412,7 +10413,7 @@ async def _safe_apply(judge: ProposalJudge, ctx: ProposalContext) -> ProposalApp
     try:
         outcome = await judge.apply(ctx)
         # Note: Safe today because get_proposal_judge() (see plugins.py) wraps every
-        # currently-registered RH judge in HttpApplyProposalJudge, which constructs
+        # currently-registered judge in HttpApplyProposalJudge, which constructs
         # ProposalApplyOutcome directly -- this invariant would break if a future judge
         # were registered unwrapped (see TECH-6247, which tracks removing the unused
         # apply() shim entirely, closing this gap).
@@ -11341,7 +11342,7 @@ async def decide_proposal(
     # By design: this dispatches straight to ``judge.apply()`` and never
     # re-runs ``judge.judge()`` -- the plugin-owned auto-approval
     # verdict/rule -- that would otherwise gate an auto-approval. See
-    # DESIGN.md's decide/apply section, and the RH plugin's own rule
+    # DESIGN.md's decide/apply section, and the configured plugin's own rule
     # docstrings, for the concrete lanes this bypasses (e.g. an approved
     # ``assign_ticket`` applying with no re-verification, per TECH-6153's
     # confirmed deliberate tradeoff). A human approving here IS the final
