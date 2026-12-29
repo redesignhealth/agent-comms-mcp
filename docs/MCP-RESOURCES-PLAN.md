@@ -4,7 +4,7 @@ Tracked by [TECH-5903](https://linear.app/redesign/issue/TECH-5903). Planning on
 implemented.
 
 Verified against a fresh clone of this repo (FastMCP 3.4.2 exercised directly in a scratch venv)
-plus the owning infra in `redesignhealth/rh-data-platform`
+plus the owning infra in `rh-data-platform`
 (`infrastructure/environments/prod/reclaw_comms.tf`, `infrastructure/modules/mcp-server/main.tf`).
 
 ## Findings that changed the original assumptions

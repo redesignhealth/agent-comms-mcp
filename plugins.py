@@ -675,7 +675,7 @@ class HoldContext(NamedTuple):
 
     ``sender_sub`` (TECH-5755) is the sender's own ``Agent.sub`` — the
     agent-jwt subject this agent registered with, board-wide-unique. For a
-    real RH-internal bot this is the same string as its Arc ``bot_id``
+    real internal bot this is the same string as its Arc ``bot_id``
     (``RHAgentVerifier`` normalizes an rh-auth service token's ``sub``
     straight through as the board identity at registration — see
     ``rh_comms_plugins.auth``, ``agent-comms-approvals``), which is what
@@ -1187,8 +1187,8 @@ def docs_verifier_name(verifier: DocsVerifier) -> str:
 # (TECH-5877/proposal-judge-arch migration) --------------------------------
 #
 # Answers all four questions in the ``proposal_holds`` pipeline (DESIGN.md's
-# "proposal submission pipeline" section) that require RH-specific policy or
-# an RH-external write: whether a submitted ``(kind, action)`` is admissible
+# "proposal submission pipeline" section) that require operator-specific policy or
+# an external write: whether a submitted ``(kind, action)`` is admissible
 # and how urgent it is (``classify``), what the target's current state digest
 # is for staleness comparison (``fingerprint``), whether it should auto-apply
 # or wait for a human (``judge``), and how to actually perform the write
@@ -1543,7 +1543,7 @@ class EscalateAllProposalJudge:
 def build_rh_proposal_judge() -> ProposalJudge:
     """Factory for the board's PROPOSAL_JUDGE seam.
 
-    Returns an HttpApplyProposalJudge wrapping Redesign Health's
+    Returns an HttpApplyProposalJudge wrapping the operator's
     RHProposalJudge (from rh_comms_plugins.proposal_judge) for judgment,
     with apply() calling the approvals service over HTTP via
     proposal_apply_http_client.

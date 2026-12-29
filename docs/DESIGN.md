@@ -128,10 +128,10 @@ auto-approves because the payload "looks fine," or that writes somewhere because
 credential happened to be present -- is a bug in this repo regardless of how convenient it
 is for the deployment that wrote it.
 
-**Where the org-specific half lives.** For Redesign Health, judgment-only seams
+**Where the org-specific half lives.** For an operator, judgment-only seams
 (`RISK_SCORER`/`AUTO_APPROVER`/`APPROVAL_NOTIFIER`/`ACTIVE_CHECKER`/`DOCS_VERIFIER`, plus
 `PROPOSAL_JUDGE`'s `classify`/`fingerprint`/`judge`) are all
-`redesignhealth/agent-comms-approvals`' `rh_comms_plugins` package, layered onto this
+`agent-comms-approvals`' `rh_comms_plugins` package, layered onto this
 repo's published image by that repo's `Dockerfile.board-derived` and pointed at by env
 vars set in `rh-data-platform`'s Terraform. That package deliberately does **not** import
 `agent-comms-mcp` -- it implements each seam structurally (duck-typed), producing and
@@ -2012,7 +2012,7 @@ per-`kind`/`action_type` rule vocabulary of its own -- what a given `kind`
 even means, which `action_type`s it supports, and what artifact (if any)
 justifies auto-approving one is entirely the plugin's concern.
 
-For Redesign Health, the concrete rules -- today, six lanes under
+For an operator, the concrete rules -- today, six lanes under
 `kind="linear_progress_update"` (`open_ticket`, `close_ticket`,
 `start_ticket`, `review_ticket`, `assign_ticket`, `label_ticket`), each
 requiring a specific GitHub/Slack artifact before auto-approving, plus the
@@ -2045,7 +2045,7 @@ and releases its DB connection back to the pool BEFORE calling into any of
 the four `PROPOSAL_JUDGE` methods (see `_apply_or_finalize_proposal_hold`'s
 own docstring for why), so an arbitrarily slow judge never pins a pool slot
 across its own external I/O, no matter how many sequential round-trips it
-makes. For Redesign Health's concrete plugin's own latency profile (which
+makes. For an operator's concrete plugin's own latency profile (which
 lanes make how many sequential GitHub/Linear round-trips, and their
 timeouts), see `rh_comms_plugins.proposal_judge`'s own documentation in
 `agent-comms-approvals` -- this repo does not track it.
@@ -2080,7 +2080,7 @@ audit row only).
 here dispatches straight to `judge.apply()` and never re-runs
 `judge.judge()` -- the plugin-owned auto-approval verdict -- so whatever
 preconditions the configured judge's rules would otherwise enforce (e.g.
-Redesign Health's artifact-citation requirements) do not apply on this path.
+an operator's artifact-citation requirements) do not apply on this path.
 Only the fingerprint/staleness check still runs. This is intentional -- a
 human approving IS the final authority this whole human-in-the-loop escape
 hatch exists for -- not an oversight or a gap to close later.
@@ -2099,7 +2099,7 @@ apply time). `service.create_proposal` calls it and stores
 `target_fingerprint` server-side at submission time; `_apply_or_finalize_proposal_hold`
 calls it again at apply time to check for drift. The value is purely
 internal (any caller-supplied `target_fingerprint` in the request body is
-ignored). For Redesign Health's exact byte-level digest scheme (a sha256
+ignored). For an operator's exact byte-level digest scheme (a sha256
 hex digest over a fixed, sorted set of Linear issue fields, deliberately
 excluding `updatedAt`), see `rh_comms_plugins.proposal_judge`'s/
 `rh_comms_plugins.linear_client`'s own docstrings and pinned-digest test in
@@ -2312,9 +2312,9 @@ deferred to TECH-6271 pending an importskip-gated integration test or an optiona
 `rh_comms_plugins`. Conversely, `apply(ctx) -> ProposalApplyOutcome`
 remains deliberately nominally typed (still performs an explicit `isinstance` check on
 `ProposalApplyOutcome`): this asymmetry is safe today because `plugins.get_proposal_judge()` wraps
-every currently-registered RH judge in `HttpApplyProposalJudge`, which constructs the board's native
+every currently-registered judge in `HttpApplyProposalJudge`, which constructs the board's native
 `ProposalApplyOutcome` directly -- an invariant that would break if a future judge were registered
-unwrapped. For Redesign Health, the concrete implementation
+unwrapped. For an operator, the concrete implementation
 (Linear/GitHub-backed deterministic rules) lives in `agent-comms-approvals`'
 `rh_comms_plugins.proposal_judge` -- see "The proposal submission pipeline" below.
 
@@ -2335,7 +2335,7 @@ forbids from containing `@` — such an agent remains un-approvable by any
 email-identified Okta human until re-minted with an explicit owner. A
 consumer running a live-resolving `AGENT_TOKEN_VERIFIERS` plugin (TECH-5396)
 sidesteps mint-time provenance entirely — see that section above and
-`docs/TECH-5389-APPROVAL-PIPELINE.md` §15 for the full design.
+`docs/APPROVAL-PIPELINE.md` §15 for the full design.
 
 **Bounded-staleness ownership write-through + reconciliation [TECH-5593].**
 `agents.owner_sub`/`owner_email` are kept as a deliberate CACHE of whatever a
@@ -2418,7 +2418,8 @@ approved owner reassignments, below):
    endpoint right after its registry CAS commits. The registry is already
    authoritative, so the board applies UNCONDITIONALLY to the active, bare
    (non-keyed, non-human) agent row: `owner_email` becomes the normalized
-   `@redesignhealth.com` address, and `owner_sub` becomes the supplied
+   address on the operator's corporate domain (currently hard-coded in
+   `service.py`), and `owner_sub` becomes the supplied
    `new_owner_sub` or, when omitted, the new canonical email -- but only if the
    row already follows the `owner_sub == owner's email` convention (the same
    one `mint_token --owner-email` and the decide endpoint's
@@ -2519,7 +2520,7 @@ configuration disclosure is intentional. Missing/invalid/blank stamps and
 interactive callers return null; nonblank names are returned unchanged. This is
 not original JWT issuer, signing-key/expiry proof, or an authorization grant.
 Full design and rationale:
-`docs/TECH-5389-APPROVAL-PIPELINE.md` §15.2–15.3.
+`docs/APPROVAL-PIPELINE.md` §15.2–15.3.
 
 ### Capability gate: `accepted_types`
 

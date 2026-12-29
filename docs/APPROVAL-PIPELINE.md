@@ -221,7 +221,7 @@ at all (`ParticipantInfo.sub`, added TECH-5755 for the same reason as
 docstring.
 
 `sender_sub` (added TECH-5755): the sender/inviter's own `Agent.sub` —
-board-wide-unique, and for a real RH-internal bot the same string as its
+board-wide-unique, and for a real internal bot the same string as its
 Arc `bot_id` (an rh-auth service token's `sub` is normalized straight
 through as the board identity at registration — see
 `agent-comms-approvals`' `RHAgentVerifier`). Exists so an `AutoApprover`
@@ -311,7 +311,7 @@ that's its risk decision, made outside the OSS trust boundary.
   (`X-Approval-Signature`) keyed by `APPROVAL_WEBHOOK_SECRET` (both required when this
   notifier is selected — validated by the same startup fail-fast pass), ~5s timeout,
   no retries in v1.
-- Company-specific (e.g. RH: Slack DM to the owner + an aggregation UI) lives
+- Company-specific (e.g. an operator's Slack DM to the owner + an aggregation UI) lives
   **outside this repo**: `APPROVAL_NOTIFIER=rh_comms_plugins.notify:SlackNotifier` on
   a private package in `PYTHONPATH`. This absorbs the earlier "webhook on hold
   creation" contract ask as a first-class seam.
@@ -640,7 +640,7 @@ verification + owner-match, §9). Returns full hold detail **including the held 
 for holds whose `owner_sub` snapshot (§15.4) == the caller's verified sub, `pending_human` only, ordered
 `created_at` ASC, simple `limit` + `has_more`. Load-bearing twice: the notifier
 deliberately carries a pointer (this is where the human reads the text), and it is the
-aggregation read-path any company approval UI (e.g. RH's Slack + list view) consumes.
+aggregation read-path any company approval UI (e.g. the operator's Slack + list view) consumes.
 
 ## 11. Audit actions
 
@@ -861,7 +861,7 @@ verifier produced the claim.
 
 What this resolves, per deployment class:
 
-- **Consumer with a live-resolving verifier (e.g. RH reusing its own bot-credential
+- **Consumer with a live-resolving verifier (e.g. an operator reusing its own bot-credential
   service):** `owner_sub` is never baked at mint time at all — the wire credential can
   be an opaque key with no claims; the verifier stamps the current owner from the
   consumer's system of record on every verification, and every hold routes to the
@@ -974,6 +974,6 @@ Follow-up sequence for raising `MAX_APPROVAL_HOLDS_PER_MINUTE` from 2 to 25:
 1. **Upstream main CI**: Merge PR 80 into `agent-comms-mcp` and ensure the push-triggered `ci.yml` workflow on `main` succeeds.
 2. **Board release**: Cut a full release on `main`. Both `publish.yml` (publishes wheel to PyPI) and `deploy.yml` (builds and pushes container images to dev and prod ECR) require a successful `main` CI run before proceeding.
 3. **Downstream test pin and contract test**: Once the new `agent-comms-mcp` wheel is published to PyPI, update the downstream `board-scope-test` dependency pin and tighten `tests/rh_comms_plugins/test_internal_invite_board_contract.py` to `assert service.MAX_APPROVAL_HOLDS_PER_MINUTE == 25` together in a single PR.
-4. **Downstream plugin package on Gitea**: Merge the downstream PR to `main` and confirm that downstream `publish.yml` successfully publishes the updated package version to RH's private Gitea package index.
+4. **Downstream plugin package on Gitea**: Merge the downstream PR to `main` and confirm that downstream `publish.yml` successfully publishes the updated package version to the operator's private Gitea package index.
 5. **Dispatch derived board image build**: Manually dispatch downstream `deploy.yml` (`workflow_dispatch`), supplying the newly pushed dev-ECR image URI (`<account>.dkr.ecr.us-east-1.amazonaws.com/rh-platform-dev/apps/reclaw-comms-mcp:sha-<sha>`) as `base_image` to build and push the derived board image to dev and prod ECR.
 6. **Infrastructure image update and rollout**: Update and apply the infrastructure Terraform image pins (in `rh-data-platform`), then verify that the deployed board enforces the 25 holds/minute limit and monitor hold creation under normal load, tracking Linear issue [TECH-7591](https://linear.app/redesign/issue/TECH-7591).

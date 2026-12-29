@@ -299,7 +299,7 @@ An existing agent's owner can be reassigned through human approval without rotat
   - Must not be a human identity (no `@` in `sub`).
   - Must be a bare, non-keyed credential identity (`agent.sub == credential_sub`, i.e., no `::` key component; keyed aliases cannot be reassigned directly).
   - Must have no registered sibling aliases under the base credential (including suspended siblings; credential reassignment affects the entire credential subject).
-  - `new_owner_email` must be a valid, normalized `@redesignhealth.com` corporate address (validated via `normalize_corp_email`).
+  - `new_owner_email` must be a valid, normalized address on the operator's corporate domain (currently hard-coded in `service.py`; validated via `normalize_corp_email`).
 - **Workflow**:
   1. An admin or interactive caller invokes `comms_request_owner_reassignment(agent_id=..., new_owner_email=...)`. The board validates target eligibility and emits an `agent.owner_reassignment_requested` audit event without mutating the agent row or making external network calls.
   2. The tool returns an AXI response containing:
@@ -446,8 +446,8 @@ existing comment in place rather than posting a second, contradictory one.
 `AWS_ACCOUNT_ID` secret to assume the shared `rh-argus-gate-2` IAM role via
 OIDC (`arn:aws:iam::<AWS_ACCOUNT_ID>:role/rh-argus-gate-2`), pinned directly
 in the workflow file (no separate `AWS_ROLE_ARN_ARGUS_GATE` secret is needed).
-The role and its branch-ref-only trust policy are provisioned via
-[redesignhealth/rh-data-platform#8896](https://github.com/redesignhealth/rh-data-platform/pull/8896).
+The role and its branch-ref-only trust policy are provisioned by the operator's
+infrastructure repo (PR #8896).
 The role grants access to read the Argus review-storage API key from the
 `/general/prod/api-secret-key` SSM parameter (with KMS decryption). Until that
 role is applied, the workflow's AWS credential configuration step continues on
@@ -513,7 +513,7 @@ see this file's own git history -- and the claim was stale. Verified 2026-09-01:
 **The image this repo builds is not the image the live board actually runs.** The
 deployed ECS services (dev: `<dev-service>` on `<dev-cluster>`; prod: `<prod-service>`
 on `<prod-cluster>`) run a
-**derived image** -- this repo's own published image plus `redesignhealth/agent-comms-approvals`'s
+**derived image** -- this repo's own published image plus `agent-comms-approvals`'s
 `rh_comms_plugins`/`rh-auth` layer (`Dockerfile.board-derived` in that repo) -- pinned
 to a specific `sha-<hex>` tag from this repo's image, not tracking any floating tag.
 Getting a merged/released change here actually live requires, in order:
@@ -525,7 +525,7 @@ Getting a merged/released change here actually live requires, in order:
    (no gate between dev and prod in this step -- see that repo's own workflow
    comments). The base image's commit must be at or after `agent-comms-mcp` commit
    `5e9a375` (`AGENT_TOKEN_VERIFIERS`) or the dispatch fails closed (TECH-5689).
-3. Open a Terraform PR against `redesignhealth/rh-data-platform` bumping the pinned
+3. Open a Terraform PR against `rh-data-platform` bumping the pinned
    image tag/floor SHA in `infrastructure/environments/{dev,prod}/reclaw_comms.tf`'s
    `tfvars` (mirroring PR #8407's pattern for that same file). Get it through CI/Argus.
 4. Merge -- `dev`'s Terraform apply runs automatically on push to `main`. **Prod's
@@ -533,7 +533,7 @@ Getting a merged/released change here actually live requires, in order:
 
 Full step-by-step walkthrough, including why deploying the plain base image alone
 already changes live message-holding behavior (before any of the wiring above lands):
-`agent-comms-approvals`' [docs/TECH-5389-ROLLOUT-RUNBOOK.md](https://github.com/redesignhealth/agent-comms-approvals/blob/main/docs/TECH-5389-ROLLOUT-RUNBOOK.md)
+`agent-comms-approvals`' `docs/TECH-5389-ROLLOUT-RUNBOOK.md`
 (written for the initial TECH-5389 rollout specifically -- re-verify its "current
 state" table before trusting it, it's an explicit point-in-time snapshot, not a live
 dashboard -- but §2-§5's mechanics are the general, still-current pattern for any
@@ -562,7 +562,7 @@ docker compose up --build
 | Variable | Purpose |
 |---|---|
 | `DECISION_PAGE_BASE_URL` | Base URL of the separate `agent-comms-approvals-decision-page` service. When set, every `held_for_approval` response (`comms_post_message`, `comms_start_conversation`, `comms_invite`) gains a `decision_url` field built as `f"{DECISION_PAGE_BASE_URL}/holds/{hold_id}"`, so a human can click straight to the hold. Not to be confused with the decision-page service's own, separately-configured `DECISION_PAGE_BASE_URL`-shaped env var (its own base URL, set on that service's side). Unset by default: `decision_url` is simply omitted from the response, no error. |
-| `PROPOSAL_JUDGE` | Which `ProposalJudge` implementation judges/applies a submitted `proposal_holds` proposal (`POST /proposals`) -- a name from `plugins.PROPOSAL_JUDGES` (e.g. `escalate_all_proposals`, `rh_proposal_judge`), or a `"pkg.module:factory"` import path to plug in your own without forking this repo (see `docs/DESIGN.md`'s "Configuration: pluggable seams" section). Default: `escalate_all_proposals` -- accepts any kind at low priority, never fingerprints a real target, never auto-approves, and never writes anywhere. Redesign Health's Linear/GitHub-backed rules live in `agent-comms-approvals`' `rh_comms_plugins.proposal_judge` for judgment, and `proposal_apply_http_client` executes `apply()` over HTTP. |
+| `PROPOSAL_JUDGE` | Which `ProposalJudge` implementation judges/applies a submitted `proposal_holds` proposal (`POST /proposals`) -- a name from `plugins.PROPOSAL_JUDGES` (e.g. `escalate_all_proposals`, `rh_proposal_judge`), or a `"pkg.module:factory"` import path to plug in your own without forking this repo (see `docs/DESIGN.md`'s "Configuration: pluggable seams" section). Default: `escalate_all_proposals` -- accepts any kind at low priority, never fingerprints a real target, never auto-approves, and never writes anywhere. The operator's Linear/GitHub-backed rules live in `agent-comms-approvals`' `rh_comms_plugins.proposal_judge` for judgment, and `proposal_apply_http_client` executes `apply()` over HTTP. |
 | `PROPOSAL_RESOLVE_EXTERNAL_ALLOWED_SUBS` | Comma-separated subs allowed to call `proposals_admin_resolve_external` (TECH-9214), i.e. Arcadia's service identity. Read on every call. **Default empty: nobody can resolve**, so a deployment that has not set it answers every resolve call with `access_denied`. The caller also needs the `proposals:resolve_external` scope. |
 | `PROPOSAL_FORWARD_REFUSAL_ALLOWED_SUBS` | Comma-separated subs allowed to call `POST /proposals/{id}/forward-refusal` (TECH-9214), i.e. the approvals service's catalog forwarder. Read on every call. **Default empty: nobody can**, so a deployment that has not set it answers every such call 403. The caller also needs the `proposals:forward_refusal` scope. |
 | `INTERACTIVE_ADMIN_EMAILS` | Comma-separated emails (case-insensitive) of interactive (Okta) users who may use admin tools and `POST /admin/agents/reconcile-ownership`. Matched on the verified `email` claim only; `email_verified: false` is refused. Read on every call. **Unset: every interactive user is admin** (legacy). **Set but blank: no interactive user is admin.** Agent tokens with `comms:admin` are admin either way. Other tools stay open to all interactive users, who can still write as their own identity. |
@@ -608,7 +608,7 @@ docker compose up --build
 >   in `rh-data-platform`'s Terraform -> deploy the board image with `PROPOSAL_JUDGE`
 >   configured. Booting a board task with an `HttpApplyProposalJudge` when either parameter is
 >   missing will fail fast (crash at startup).
-> - For Redesign Health, `agent-comms-approvals` (PR #62) must be deployed with the
+> - In an operator's deployment, `agent-comms-approvals` (PR #62) must be deployed with the
 >   concrete judge implementation before this service's release runs with `PROPOSAL_JUDGE`
 >   configured, or the import will fail at boot. Switch ECS task definition to the derived
 >   image AND set `PROPOSAL_JUDGE` in SSM in the same Terraform apply. Do not set `PROPOSAL_JUDGE`
@@ -662,7 +662,7 @@ skipping this choice is exactly how an agent silently becomes self-owned
 instead of human-owned, which later makes anything requiring that human's
 approval unsatisfiable until the agent is re-minted with the correct
 owner. See
-[docs/TECH-5389-APPROVAL-PIPELINE.md](docs/TECH-5389-APPROVAL-PIPELINE.md)
+[docs/APPROVAL-PIPELINE.md](docs/APPROVAL-PIPELINE.md)
 §15 for the full rationale.
 
 ## License

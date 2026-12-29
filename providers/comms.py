@@ -1744,7 +1744,8 @@ async def request_owner_reassignment(
 
     - ``agent_id``: UUID string of the target agent from ``comms_list_agents``.
       Target must be board-active, and not a human identity.
-    - ``new_owner_email``: Target owner's canonical @redesignhealth.com email address.
+    - ``new_owner_email``: Target owner's canonical corporate email address, on the
+      operator's domain (currently hard-coded in ``service.py``).
     - ``agent_key``: Optional key when running multiple agents under one token.
     """
     token = _require_token()

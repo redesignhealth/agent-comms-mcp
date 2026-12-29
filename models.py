@@ -662,7 +662,7 @@ class ApprovalHold(Base):
     live-resolving verifier could change what ``agents.owner_sub`` means
     between hold-creation and decide-time, so a decide-time join to the
     frozen row is no longer equivalent to a snapshot -- see
-    ``docs/TECH-5389-APPROVAL-PIPELINE.md`` §15.4.
+    ``docs/APPROVAL-PIPELINE.md`` §15.4.
     """
 
     __tablename__ = "approval_holds"
@@ -726,7 +726,7 @@ class ApprovalHold(Base):
     # Snapshotted from the sender's (or, for kind="invite", the inviter's)
     # verified owner_sub claim at hold-creation time (fallback:
     # agents.owner_sub) -- see the class docstring and
-    # docs/TECH-5389-APPROVAL-PIPELINE.md §15.4. Never the frozen agents row.
+    # docs/APPROVAL-PIPELINE.md §15.4. Never the frozen agents row.
     owner_sub: Mapped[str] = mapped_column(Text, nullable=False)
     # kind="message": the ORIGINAL message type (e.g. "note") -- posts as
     # itself on approval. kind="invite": a fixed sentinel, not a real

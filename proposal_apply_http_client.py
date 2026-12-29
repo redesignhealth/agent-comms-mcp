@@ -836,7 +836,7 @@ class HttpApplyProposalJudge:
 def build_rh_proposal_judge() -> HttpApplyProposalJudge:
     """Factory for the board's PROPOSAL_JUDGE seam.
 
-    Returns an HttpApplyProposalJudge wrapping Redesign Health's
+    Returns an HttpApplyProposalJudge wrapping the operator's
     RHProposalJudge (from rh_comms_plugins.proposal_judge) for judgment,
     with apply() calling the approvals service over HTTP via
     proposal_apply_http_client.
