@@ -511,8 +511,8 @@ see this file's own git history -- and the claim was stale. Verified 2026-09-01:
 `workflow_dispatch`/`repository_dispatch` call exists anywhere in `deploy.yml` today.)
 
 **The image this repo builds is not the image the live board actually runs.** The
-deployed `reclaw-comms-mcp-rh` ECS services (dev: `rh-reclaw-comms-dev` on
-`rh-platform-dev-cluster`; prod: `rh-reclaw-comms` on `rh-platform-cluster`) run a
+deployed ECS services (dev: `<dev-service>` on `<dev-cluster>`; prod: `<prod-service>`
+on `<prod-cluster>`) run a
 **derived image** -- this repo's own published image plus `redesignhealth/agent-comms-approvals`'s
 `rh_comms_plugins`/`rh-auth` layer (`Dockerfile.board-derived` in that repo) -- pinned
 to a specific `sha-<hex>` tag from this repo's image, not tracking any floating tag.
