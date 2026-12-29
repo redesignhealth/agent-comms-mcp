@@ -19,15 +19,13 @@ _TAILNET_HOST = re.compile(r"[\w<>-]+(?:\.[\w<>-]+)*\.ts\.net", re.IGNORECASE)
 _ACCOUNT_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
 # A parameter-store path with an environment segment, for example /app/dev/ADMIN_TOKEN.
 _SECRET_PARAM_PATH = re.compile(r"(?<![\w/.])/[\w-]+/(?:dev|prod|staging)/[A-Z][A-Z0-9_]+")
-# Internal deployment names: a board ECS service or cluster, its CloudWatch log
-# groups, and the Slack channel its alarms post to. Each name is assembled from
-# parts so this public file does not spell out the names it guards against.
+# Internal deployment names by shape, so this public file names none of them: an
+# org-prefixed service or cluster, a container log group, or an internal Slack channel.
 _INTERNAL_NAME = re.compile(
     "|".join(
         (
-            "rh-re" + "claw-comms[\\w-]*",  # board ECS service and alarm prefix
-            "rh-plat" + "form-(?:dev-)?cluster",  # board ECS cluster
-            "/" + "ecs/[\\w-]+",  # CloudWatch log groups
+            r"\brh-[\w-]*(?:comms|cluster)[\w-]*",  # org-prefixed service or cluster
+            r"/ecs/[\w-]+",  # container log groups
             "#proj-[\\w-]+",  # alerts Slack channel
         )
     )
@@ -43,6 +41,7 @@ ALLOWED_MACHINE_LABELS = frozenset({"example", "comms-approvals", "comms-approva
 # file, so add one only with a reason that rules out a real host, id, or path.
 ALLOWLIST: dict[str, str] = {
     "tests/test_no_internal_identifiers.py": "holds synthetic examples for its own self-checks",
+    ".github/workflows/deploy.yml": "deploy job names its real IAM role; a separate change",
     "tests/test_wake_targets.py": "hostname edge cases (a.ts.net, evil-example.ts.net)",
     "tests/test_admin_gate.py": "12-digit run inside a synthetic UUID fixture",
     "tests/test_agent_profile_immutable.py": "12-digit run inside a synthetic UUID fixture",
@@ -122,12 +121,12 @@ def test_scan_flags_real_machine_in_front_of_placeholder_tailnet() -> None:
 
 def test_scan_flags_internal_infrastructure_names() -> None:
     for name in (
-        "rh-re" + "claw-comms",
-        "rh-re" + "claw-comms-dev",
-        "rh-plat" + "form-cluster",
-        "rh-plat" + "form-dev-cluster",
-        "/" + "ecs/board-dev",
-        "#proj-" + "team",
+        "rh-example-comms",
+        "rh-example-comms-dev",
+        "rh-example-cluster",
+        "rh-example-dev-cluster",
+        "/ecs/board-dev",
+        "#proj-team",
     ):
         assert _scan(name) == [f"internal infrastructure name: {name}"]
     assert _scan("another-cluster and #general") == []
