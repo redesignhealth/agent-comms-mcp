@@ -2487,6 +2487,16 @@ everywhere. Providers are authoritative for the profiles they return; the board 
 not merge two providers' answers. Judgment versus action: a provider may be
 read-only and in-process; it must never perform an external write.
 
+### Configuration: sign-in settings (`OIDC_*`)
+
+`auth.build_okta_provider()` reads the interactive sign-in settings through
+`auth.require_oidc_env()`, which prefers `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`
+and `OIDC_CLIENT_SECRET` and falls back to the pre-rename `OKTA_ISSUER_URL`,
+`OKTA_CLIENT_ID` and `OKTA_CLIENT_SECRET`. Using only an old name logs one
+deprecation WARNING per process, naming the variable and never its value.
+Setting both names to different values is a startup `RuntimeError` that names
+both variables and prints neither value.
+
 ### Configuration: pluggable agent-token verification (`AGENT_TOKEN_VERIFIERS`) [TECH-5396]
 
 `auth.build_auth_provider()` composes the Okta `OIDCProxy` with one or more

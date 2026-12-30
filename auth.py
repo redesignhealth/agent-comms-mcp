@@ -104,6 +104,41 @@ def require_env(name: str) -> str:
     return value
 
 
+# Aliases already warned about, so a deprecation is logged once per process
+# rather than on every call (build_okta_provider is not the only caller).
+_WARNED_OKTA_ALIASES: set[str] = set()
+
+
+def require_oidc_env(name: str) -> str:
+    """Return a required sign-in setting, preferring ``OIDC_<name>`` over ``OKTA_<name>``.
+
+    ``OKTA_<name>`` is the pre-rename spelling; it still resolves, with a
+    once-per-process deprecation warning naming the variable. Both names set
+    to different values fails startup, since which one wins would otherwise
+    depend on nothing the operator can see.
+    """
+    generic, alias = f"OIDC_{name}", f"OKTA_{name}"
+    new_value = os.environ.get(generic)
+    old_value = os.environ.get(alias)
+    if new_value and old_value and new_value != old_value:
+        raise RuntimeError(
+            f"Conflicting values for {generic} and {alias}: set only one of them. "
+            "See .env.example for the full list of required configuration."
+        )
+    if new_value:
+        return new_value
+    if old_value:
+        if alias not in _WARNED_OKTA_ALIASES:
+            _WARNED_OKTA_ALIASES.add(alias)
+            logger.warning("Environment variable %s is deprecated; use %s instead.", alias, generic)
+        return old_value
+    raise RuntimeError(
+        f"Required environment variable {generic} is not set (the legacy alias "
+        f"{alias} is also accepted). "
+        "See .env.example for the full list of required configuration."
+    )
+
+
 class OktaOIDCProxy(OIDCProxy):
     """OIDC proxy configured for Okta SSO.
 
@@ -290,11 +325,15 @@ def build_okta_provider() -> OktaOIDCProxy:
     """Build an OktaOIDCProxy from environment variables.
 
     Required environment variables (fail-fast if missing):
-        OKTA_ISSUER_URL: Okta authorization server issuer URL
-        OKTA_CLIENT_ID: Okta application client ID
-        OKTA_CLIENT_SECRET: Okta application client secret
+        OIDC_ISSUER_URL: OIDC authorization server issuer URL
+        OIDC_CLIENT_ID: OIDC application client ID
+        OIDC_CLIENT_SECRET: OIDC application client secret
         MCP_JWT_SECRET: Stable JWT signing secret (provisioned by Terraform,
             injected via SSM)
+
+    The pre-rename ``OKTA_ISSUER_URL`` / ``OKTA_CLIENT_ID`` /
+    ``OKTA_CLIENT_SECRET`` names are accepted as aliases (see
+    ``require_oidc_env``).
 
     Optional environment variables (non-secret, documented defaults):
         BASE_URL: Public URL of this MCP server
@@ -302,14 +341,14 @@ def build_okta_provider() -> OktaOIDCProxy:
         MCP_TOKEN_STORAGE_PATH: Directory for persistent OAuth token storage
             (default: /data/fastmcp-tokens, EFS-backed on ECS)
     """
-    issuer_url = require_env("OKTA_ISSUER_URL")
+    issuer_url = require_oidc_env("ISSUER_URL")
     config_url = f"{issuer_url.rstrip('/')}/.well-known/openid-configuration"
     storage_path = os.environ.get("MCP_TOKEN_STORAGE_PATH", _DEFAULT_TOKEN_STORAGE_PATH)
 
     return OktaOIDCProxy(
         config_url=config_url,
-        client_id=require_env("OKTA_CLIENT_ID"),
-        client_secret=require_env("OKTA_CLIENT_SECRET"),
+        client_id=require_oidc_env("CLIENT_ID"),
+        client_secret=require_oidc_env("CLIENT_SECRET"),
         base_url=os.environ.get("BASE_URL", "http://localhost:8080"),
         # offline_access is required for Okta to issue a refresh_token;
         # without it clients must do a full re-auth every ~1 hour.
