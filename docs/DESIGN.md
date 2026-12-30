@@ -2495,7 +2495,9 @@ and `OIDC_CLIENT_SECRET` and falls back to the pre-rename `OKTA_ISSUER_URL`,
 `OKTA_CLIENT_ID` and `OKTA_CLIENT_SECRET`. Using only an old name logs one
 deprecation WARNING per process, naming the variable and never its value.
 Setting both names to different values is a startup `RuntimeError` that names
-both variables and prints neither value.
+both variables and prints neither value. An empty value counts as unset: an
+empty `OIDC_*` falls through to the `OKTA_*` alias, and an empty value never
+counts as a conflict.
 
 ### Configuration: pluggable agent-token verification (`AGENT_TOKEN_VERIFIERS`) [TECH-5396]
 

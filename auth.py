@@ -116,6 +116,9 @@ def require_oidc_env(name: str) -> str:
     once-per-process deprecation warning naming the variable. Both names set
     to different values fails startup, since which one wins would otherwise
     depend on nothing the operator can see.
+
+    An empty value counts as unset: an empty ``OIDC_<name>`` falls through to
+    ``OKTA_<name>``, and an empty value never conflicts.
     """
     generic, alias = f"OIDC_{name}", f"OKTA_{name}"
     new_value = os.environ.get(generic)
