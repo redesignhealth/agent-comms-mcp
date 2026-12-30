@@ -105,13 +105,13 @@ MIN_REMAINING_BUDGET_FOR_RETRY_SECONDS = 2.0
 _PROPOSAL_APPLY_PATH = "/proposals/apply"
 _MAX_LOG_FIELD_LENGTH = 200
 
-# Hostname-shaped regex matching TECH-5400 / rh_comms_plugins.tls pattern.
+# Hostname-shaped regex matching TECH-5400's SNI override pattern.
 _HOSTNAME_RE = re.compile(
     r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\Z"
 )
 
 
-def _tailnet_proxy_mounts_fallback() -> dict[str, httpx.AsyncBaseTransport]:
+def tailnet_proxy_mounts() -> dict[str, httpx.AsyncBaseTransport]:
     """httpx ``mounts=`` routing only ``*.ts.net`` through the Tailscale sidecar's
     HTTP CONNECT proxy (everything else dials direct). ``{}`` when unset; raises
     ``ValueError`` unless the value is an ``http://`` URL on loopback."""
@@ -129,27 +129,6 @@ def _tailnet_proxy_mounts_fallback() -> dict[str, httpx.AsyncBaseTransport]:
             f"{TAILNET_HTTP_PROXY_ENV_VAR} must be http://<loopback>:<port>, got {url!r}"
         )
     return {"all://*.ts.net": httpx.AsyncHTTPTransport(proxy=url)}
-
-
-def _resolve_tailnet_proxy_mounts() -> Callable[[], dict[str, httpx.AsyncBaseTransport]]:
-    """Resolve tailnet_proxy_mounts from rh_comms_plugins.tls if present,
-    falling back to _tailnet_proxy_mounts_fallback ONLY if the module or symbol
-    is genuinely absent. Propagates any internal import errors raised within
-    rh_comms_plugins.tls.
-    """
-    try:
-        mod = importlib.import_module("rh_comms_plugins.tls")
-    except ModuleNotFoundError as exc:
-        if exc.name in ("rh_comms_plugins", "rh_comms_plugins.tls"):
-            return _tailnet_proxy_mounts_fallback
-        raise
-    fn = getattr(mod, "tailnet_proxy_mounts", None)
-    if fn is None:
-        return _tailnet_proxy_mounts_fallback
-    return cast(Callable[[], dict[str, httpx.AsyncBaseTransport]], fn)
-
-
-tailnet_proxy_mounts = _resolve_tailnet_proxy_mounts()
 
 
 # Failure disposition categories for the retry loop
@@ -290,7 +269,7 @@ def _sni_override_hook(sni_host: str) -> Callable[[httpx.Request], Awaitable[Non
         # TECH-5400: Tailscale Serve on ECS Fargate receives traffic fronted by its *.ts.net
         # MagicDNS certificate and routes internally based on the Host header. Both Host and
         # sni_hostname are set here for parity with agent-comms-approvals'
-        # rh_comms_plugins/tls.py (create_sni_override_client).
+        # own create_sni_override_client.
         request.headers["host"] = sni_host
         request.extensions["sni_hostname"] = sni_host
 

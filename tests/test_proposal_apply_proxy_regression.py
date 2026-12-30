@@ -5,19 +5,14 @@ Finding (1): Transport/client construction failures raising non-ValueError
 (e.g. FileNotFoundError, OSError) must be caught safely by apply_proposal
 without violating its never-raise contract, and redundant transport
 construction during apply_proposal pre-validation is eliminated.
-
-Finding (2): _resolve_tailnet_proxy_mounts only falls back when rh_comms_plugins
-or rh_comms_plugins.tls (or the tailnet_proxy_mounts symbol) is genuinely absent;
-internal import errors raised from within rh_comms_plugins.tls must propagate.
 """
 
 from __future__ import annotations
 
-import importlib
+import subprocess
 import sys
-import types
-from typing import Any
-from unittest.mock import MagicMock
+import textwrap
+from pathlib import Path
 
 import httpx
 import pytest
@@ -27,12 +22,12 @@ from proposal_apply_http_client import (
     PROPOSAL_APPLY_TOKEN_ENV_VAR,
     PROPOSAL_APPLY_URL_ENV_VAR,
     TAILNET_HTTP_PROXY_ENV_VAR,
-    _resolve_tailnet_proxy_mounts,
-    _tailnet_proxy_mounts_fallback,
     apply_proposal,
     validate_proposal_apply_configuration,
 )
 from tests.test_proposal_apply_http_client import _ctx
+
+_SERVICE_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _set_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,113 +133,53 @@ class TestTransportConstructionNonValueErrorNeverRaises:
         assert call_count == 1
 
 
-class TestTlsPluginImportFallbackScoping:
-    """Finding (2): _resolve_tailnet_proxy_mounts must fall back ONLY when
-    genuinely absent, and must propagate internal errors inside rh_comms_plugins.tls.
+class TestNoPrivateTlsModuleImport:
+    """The module must not import rh_comms_plugins, even when a fake
+    rh_comms_plugins.tls is already in sys.modules or sits on sys.path.
     """
 
-    def test_fallback_when_rh_comms_plugins_package_genuinely_absent(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delitem(sys.modules, "rh_comms_plugins", raising=False)
-        monkeypatch.delitem(sys.modules, "rh_comms_plugins.tls", raising=False)
+    def test_import_never_loads_rh_comms_plugins(self, tmp_path: Path) -> None:
+        fake_root = tmp_path / "site"
+        pkg = fake_root / "rh_comms_plugins"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("")
+        sentinel = tmp_path / "imported"
+        (pkg / "tls.py").write_text(f"open({str(sentinel)!r}, 'w').close()\n")
 
-        resolved = _resolve_tailnet_proxy_mounts()
-        assert resolved is _tailnet_proxy_mounts_fallback
+        script = textwrap.dedent(
+            """
+            import os, sys, types
 
-    def test_fallback_when_module_absent_in_present_package(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        pkg = types.ModuleType("rh_comms_plugins")
-        pkg.__path__ = []  # marks it as package with no submodules
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins", pkg)
-        monkeypatch.delitem(sys.modules, "rh_comms_plugins.tls", raising=False)
+            def boom(name):
+                raise AssertionError(f"rh_comms_plugins.tls.{name} was touched")
 
-        resolved = _resolve_tailnet_proxy_mounts()
-        assert resolved is _tailnet_proxy_mounts_fallback
+            pkg = types.ModuleType("rh_comms_plugins")
+            pkg.__path__ = []
+            tls = types.ModuleType("rh_comms_plugins.tls")
+            tls.__getattr__ = boom  # PEP 562: fires on any missing attribute
+            sys.modules["rh_comms_plugins"] = pkg
+            sys.modules["rh_comms_plugins.tls"] = tls
 
-    def test_fallback_when_symbol_absent_in_present_module(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        pkg = types.ModuleType("rh_comms_plugins")
-        pkg.__path__ = []
-        mod = types.ModuleType("rh_comms_plugins.tls")
-        # mod does not have tailnet_proxy_mounts
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins", pkg)
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins.tls", mod)
+            import proposal_apply_http_client
 
-        resolved = _resolve_tailnet_proxy_mounts()
-        assert resolved is _tailnet_proxy_mounts_fallback
+            assert sys.modules["rh_comms_plugins.tls"] is tls
 
-    def test_returns_symbol_when_present(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        pkg = types.ModuleType("rh_comms_plugins")
-        pkg.__path__ = []
-        mod = types.ModuleType("rh_comms_plugins.tls")
-        dummy_mounts = MagicMock()
-        mod.tailnet_proxy_mounts = dummy_mounts  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins", pkg)
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins.tls", mod)
+            del sys.modules["proposal_apply_http_client"]
+            del sys.modules["rh_comms_plugins"]
+            del sys.modules["rh_comms_plugins.tls"]
+            sys.path.insert(0, sys.argv[1])
 
-        resolved = _resolve_tailnet_proxy_mounts()
-        assert resolved is dummy_mounts
+            import proposal_apply_http_client
 
-    def test_propagates_internal_module_not_found_error(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """If rh_comms_plugins.tls fails importing an internal dependency,
-        ModuleNotFoundError must NOT be swallowed by the fallback.
-        """
-        pkg = types.ModuleType("rh_comms_plugins")
-        pkg.__path__ = []
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins", pkg)
-        monkeypatch.delitem(sys.modules, "rh_comms_plugins.tls", raising=False)
-
-        class BrokenInnerLoader:
-            def create_module(self, spec: Any) -> None:
-                return None
-
-            def exec_module(self, module: Any) -> None:
-                raise ModuleNotFoundError("No module named 'internal_dep'", name="internal_dep")
-
-        spec = importlib.machinery.ModuleSpec("rh_comms_plugins.tls", BrokenInnerLoader())
-
-        class BrokenInnerFinder:
-            def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
-                if fullname == "rh_comms_plugins.tls":
-                    return spec
-                return None
-
-        monkeypatch.setattr(sys, "meta_path", [BrokenInnerFinder(), *sys.meta_path])
-
-        with pytest.raises(ModuleNotFoundError) as exc_info:
-            _resolve_tailnet_proxy_mounts()
-        assert exc_info.value.name == "internal_dep"
-
-    def test_propagates_internal_import_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """If rh_comms_plugins.tls fails with an internal ImportError
-        (e.g. symbol missing from an inner dependency), it must propagate.
-        """
-        pkg = types.ModuleType("rh_comms_plugins")
-        pkg.__path__ = []
-        monkeypatch.setitem(sys.modules, "rh_comms_plugins", pkg)
-        monkeypatch.delitem(sys.modules, "rh_comms_plugins.tls", raising=False)
-
-        class BrokenImportLoader:
-            def create_module(self, spec: Any) -> None:
-                return None
-
-            def exec_module(self, module: Any) -> None:
-                raise ImportError("cannot import name 'internal_symbol' from 'some_dep'")
-
-        spec = importlib.machinery.ModuleSpec("rh_comms_plugins.tls", BrokenImportLoader())
-
-        class BrokenImportFinder:
-            def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
-                if fullname == "rh_comms_plugins.tls":
-                    return spec
-                return None
-
-        monkeypatch.setattr(sys, "meta_path", [BrokenImportFinder(), *sys.meta_path])
-
-        with pytest.raises(ImportError, match="cannot import name 'internal_symbol'"):
-            _resolve_tailnet_proxy_mounts()
+            assert "rh_comms_plugins" not in sys.modules
+            assert not os.path.exists(sys.argv[2])
+            """
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(fake_root), str(sentinel)],
+            cwd=_SERVICE_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert not sentinel.exists()
