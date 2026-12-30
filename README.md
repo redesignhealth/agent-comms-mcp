@@ -401,9 +401,10 @@ against this same real Postgres instance (no mocking)
 and skip gracefully with a clear reason if they can't connect.
 
 Configuration is env-driven and **fail-fast**: the service refuses to start
-if any required variable (`OKTA_ISSUER_URL`, `OKTA_CLIENT_ID`,
-`OKTA_CLIENT_SECRET`, `MCP_JWT_SECRET`, `AGENT_JWT_SECRET`, `DATABASE_URL`)
-is missing or empty. See `.env.example` for the full list. No secrets are committed
+if any required variable (`OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`,
+`OIDC_CLIENT_SECRET`, `MCP_JWT_SECRET`, `AGENT_JWT_SECRET`, `DATABASE_URL`)
+is missing or empty. The pre-rename `OKTA_ISSUER_URL`, `OKTA_CLIENT_ID` and
+`OKTA_CLIENT_SECRET` names are still accepted as aliases. See `.env.example` for the full list. No secrets are committed
 anywhere in this repo.
 
 ## CI and PR review
@@ -550,12 +551,16 @@ docker compose up --build
 
 | Variable | Purpose |
 |---|---|
-| `OKTA_ISSUER_URL` | Okta OIDC issuer URL for interactive callers |
-| `OKTA_CLIENT_ID` | Okta app client ID |
-| `OKTA_CLIENT_SECRET` | Okta app client secret |
+| `OIDC_ISSUER_URL` | OIDC issuer URL for interactive callers |
+| `OIDC_CLIENT_ID` | OIDC app client ID |
+| `OIDC_CLIENT_SECRET` | OIDC app client secret |
 | `MCP_JWT_SECRET` | Signing secret for FastMCP's internal OAuth JWTs |
 | `AGENT_JWT_SECRET` | Shared HS256 secret for agent JWT verification |
 | `DATABASE_URL` | PostgreSQL connection string |
+
+The pre-rename `OKTA_ISSUER_URL`, `OKTA_CLIENT_ID` and `OKTA_CLIENT_SECRET`
+names are still accepted as aliases; using one logs a deprecation warning.
+Setting a name and its alias to different values fails startup.
 
 **Optional environment variables:**
 
